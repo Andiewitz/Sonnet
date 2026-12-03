@@ -2,4 +2,33 @@
     <string name="app_name">Sonnet</string>
     <string name="playback_channel_name">Music Playback</string>
     <string name="playback_channel_description">Active media playback controls and track information</string>
+
+    <string name="settings_title">Settings</string>
+    <string name="settings_section_profile">Profile</string>
+    <string name="settings_display_name_subtitle">Display name</string>
+    <string name="settings_edit_name_title">Edit display name</string>
+    <string name="settings_edit_name_label">Name</string>
+    <string name="settings_cancel">Cancel</string>
+    <string name="settings_save">Save</string>
+
+    <string name="settings_section_playback">Playback</string>
+    <string name="settings_equalizer_title">Equalizer</string>
+    <string name="settings_equalizer_subtitle">Audio presets &amp; frequency bands</string>
+    <string name="settings_equalizer_off">Off</string>
+    <string name="settings_crossfade_title">Crossfade</string>
+    <string name="settings_crossfade_subtitle">Smoothly fade between tracks</string>
+    <string name="settings_crossfade_duration">Duration</string>
+    <string name="settings_normalize_title">Normalize volume</string>
+    <string name="settings_normalize_subtitle">Keep loudness consistent across tracks</string>
+
+    <string name="settings_section_library">Library</string>
+    <string name="settings_scan_title">Scan for music</string>
+    <string name="settings_scan_subtitle">Find newly added audio files on device</string>
+    <string name="settings_scan_in_progress">Scanning device storage…</string>
+    <string name="settings_scan_complete">Library scan complete</string>
+    <string name="settings_scan_failed">Could not scan library</string>
+
+    <string name="settings_section_about">About</string>
+    <string name="settings_about_app_title">Sonnet</string>
+    <string name="settings_about_app_subtitle">Local music player</string>
 </resources>
