@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -30,6 +31,7 @@ class UserPreferencesDataStore(
         private val CROSSFADE_ENABLED = booleanPreferencesKey("crossfade_enabled")
         private val CROSSFADE_DURATION_SECONDS = intPreferencesKey("crossfade_duration_seconds")
         private val USER_NAME = stringPreferencesKey("user_name")
+        private val FAVORITE_TRACK_IDS = stringSetPreferencesKey("favorite_track_ids")
 
         // Equalizer preferences
         private val EQUALIZER_ENABLED = booleanPreferencesKey("equalizer_enabled")
@@ -56,6 +58,12 @@ class UserPreferencesDataStore(
     val crossfadeEnabled: Flow<Boolean> = safeDataFlow.map { it[CROSSFADE_ENABLED] ?: true }
     val crossfadeDurationSeconds: Flow<Int> = safeDataFlow.map { it[CROSSFADE_DURATION_SECONDS] ?: 4 }
     val userName: Flow<String> = safeDataFlow.map { it[USER_NAME] ?: "Andrei" }
+    val favoriteTrackIds: Flow<Set<Long>> = safeDataFlow.map { prefs ->
+        prefs[FAVORITE_TRACK_IDS]
+            ?.mapNotNull { it.toLongOrNull() }
+            ?.toSet()
+            ?: emptySet()
+    }
     val repeatMode: Flow<Int> = safeDataFlow.map { prefs ->
         val saved = prefs[REPEAT_MODE]
         if (saved == androidx.media3.common.Player.REPEAT_MODE_ONE) {
@@ -110,6 +118,23 @@ class UserPreferencesDataStore(
     suspend fun setUserName(name: String) {
         val trimmed = name.trim().ifEmpty { "User" }
         context.dataStore.edit { it[USER_NAME] = trimmed }
+    }
+
+    suspend fun toggleFavoriteTrack(trackId: Long): Boolean {
+        var nowFavorited = false
+        context.dataStore.edit { prefs ->
+            val current = prefs[FAVORITE_TRACK_IDS]?.toMutableSet() ?: mutableSetOf()
+            val key = trackId.toString()
+            if (current.contains(key)) {
+                current.remove(key)
+                nowFavorited = false
+            } else {
+                current.add(key)
+                nowFavorited = true
+            }
+            prefs[FAVORITE_TRACK_IDS] = current
+        }
+        return nowFavorited
     }
 
     suspend fun setRepeatMode(mode: Int) {

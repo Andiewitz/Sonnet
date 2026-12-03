@@ -2,6 +2,10 @@
     <string name="app_name">Sonnet</string>
     <string name="playback_channel_name">Music Playback</string>
     <string name="playback_channel_description">Active media playback controls and track information</string>
+    <string name="notification_shuffle_on">Shuffle On</string>
+    <string name="notification_shuffle_off">Shuffle Off</string>
+    <string name="notification_repeat_all">Loop All</string>
+    <string name="notification_repeat_one">Loop Once</string>
 
     <string name="settings_title">Settings</string>
     <string name="settings_section_profile">Profile</string>

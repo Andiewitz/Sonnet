@@ -56,6 +56,7 @@ import com.example.SonnetApplication
 import com.example.domain.model.Track
 import com.example.presentation.component.AddToPlaylistDialog
 import com.example.presentation.component.AlbumArt
+import com.example.presentation.component.TrackActionSheet
 import com.example.presentation.component.TrackItem
 import com.example.presentation.theme.ArtShadow
 import com.example.presentation.theme.BgPrimary
@@ -94,6 +95,7 @@ fun AlbumDetailScreen(
     val tracks by viewModel.albumTracks.collectAsStateWithLifecycle()
     val currentTrack by viewModel.audioPlayer.currentTrack.collectAsStateWithLifecycle()
     val isPlaybackPlaying by viewModel.audioPlayer.isPlaying.collectAsStateWithLifecycle()
+    var actionTrack by remember { mutableStateOf<Track?>(null) }
     var trackToAdd by remember { mutableStateOf<Track?>(null) }
 
     val albumArtUri = remember(tracks) {
@@ -352,7 +354,7 @@ fun AlbumDetailScreen(
                                 isPlaying = currentTrack?.id == track.id,
                                 isPlaybackPaused = !isPlaybackPlaying,
                                 onClick = { viewModel.audioPlayer.setPlaylist(tracks, index) },
-                                onMoreClick = { trackToAdd = track }
+                                onMoreClick = { actionTrack = track }
                             )
                             HorizontalDivider(
                                 color = SeparatorColor,
@@ -363,6 +365,18 @@ fun AlbumDetailScreen(
                 }
             }
         }
+    }
+
+    actionTrack?.let { track ->
+        TrackActionSheet(
+            track = track,
+            onDismiss = { actionTrack = null },
+            onAddToPlaylist = { trackToAdd = track },
+            onGoToAlbum = null,
+            onGoToArtist = { artist ->
+                navController.navigate("artist/${Uri.encode(artist)}")
+            }
+        )
     }
 
     trackToAdd?.let { track ->

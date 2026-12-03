@@ -7,6 +7,7 @@ import com.example.domain.model.Track
 import com.example.domain.usecase.AddToPlaylistUseCase
 import com.example.domain.usecase.GetAllTracksUseCase
 import com.example.domain.usecase.GetTracksForPlaylistUseCase
+import com.example.domain.usecase.RemoveFromPlaylistUseCase
 import com.example.player.AudioPlayer
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +19,7 @@ class PlaylistDetailViewModel(
     getAllTracksUseCase: GetAllTracksUseCase,
     getTracksForPlaylistUseCase: GetTracksForPlaylistUseCase,
     private val addToPlaylistUseCase: AddToPlaylistUseCase,
+    private val removeFromPlaylistUseCase: RemoveFromPlaylistUseCase,
     val audioPlayer: AudioPlayer
 ) : ViewModel() {
     val tracks: StateFlow<List<Track>> = if (playlistId == -1L) {
@@ -36,12 +38,20 @@ class PlaylistDetailViewModel(
         }
     }
 
+    fun removeTrackFromPlaylist(trackId: Long) {
+        if (playlistId <= 0L) return
+        viewModelScope.launch {
+            removeFromPlaylistUseCase(playlistId, trackId)
+        }
+    }
+
     companion object {
         fun provideFactory(
             playlistId: Long,
             getAllTracksUseCase: GetAllTracksUseCase,
             getTracksForPlaylistUseCase: GetTracksForPlaylistUseCase,
             addToPlaylistUseCase: AddToPlaylistUseCase,
+            removeFromPlaylistUseCase: RemoveFromPlaylistUseCase,
             audioPlayer: AudioPlayer
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
@@ -51,6 +61,7 @@ class PlaylistDetailViewModel(
                     getAllTracksUseCase,
                     getTracksForPlaylistUseCase,
                     addToPlaylistUseCase,
+                    removeFromPlaylistUseCase,
                     audioPlayer
                 ) as T
             }

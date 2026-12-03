@@ -34,8 +34,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -71,6 +70,9 @@ import com.example.domain.model.Playlist
 import com.example.domain.model.Track
 import com.example.presentation.component.AddToPlaylistDialog
 import com.example.presentation.component.CreatePlaylistSheet
+import com.example.presentation.component.SonnetFrostedMenu
+import com.example.presentation.component.SonnetFrostedMenuOption
+import com.example.presentation.component.TrackActionSheet
 import com.example.presentation.component.TrackItem
 import com.example.presentation.theme.BgPrimary
 import com.example.presentation.theme.LocalMotionSettings
@@ -93,6 +95,7 @@ fun LibraryScreen(
     navController: NavController
 ) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     val appContainer = (context.applicationContext as SonnetApplication).container
     val viewModel: LibraryViewModel = viewModel(
         factory = LibraryViewModel.provideFactory(
@@ -108,6 +111,7 @@ fun LibraryScreen(
     var isGridView by rememberSaveable { mutableStateOf(false) }
     var sortOption by rememberSaveable { mutableStateOf(LibrarySortOption.RECENT) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var actionTrack by remember { mutableStateOf<Track?>(null) }
     var trackToAdd by remember { mutableStateOf<Track?>(null) }
     var isScanningMedia by remember { mutableStateOf(false) }
 
@@ -252,7 +256,10 @@ fun LibraryScreen(
                             viewModel.playTrackFromList(list, track)
                             onTrackClick(track.id)
                         },
-                        onTrackMoreClick = { track -> trackToAdd = track },
+                        onTrackMoreClick = { track ->
+                            focusManager.clearFocus()
+                            actionTrack = track
+                        },
                         navController = navController
                     )
                 } else {
@@ -287,7 +294,7 @@ fun LibraryScreen(
                             viewModel.playTrackFromList(list, track)
                             onTrackClick(track.id)
                         },
-                        onTrackMoreClick = { track -> trackToAdd = track },
+                        onTrackMoreClick = { track -> actionTrack = track },
                         navController = navController
                     )
                 }
@@ -300,6 +307,20 @@ fun LibraryScreen(
             onDismiss = { showAddDialog = false },
             onCreate = { name ->
                 viewModel.createPlaylist(name)
+            }
+        )
+    }
+
+    actionTrack?.let { track ->
+        TrackActionSheet(
+            track = track,
+            onDismiss = { actionTrack = null },
+            onAddToPlaylist = { trackToAdd = track },
+            onGoToAlbum = { albumTitle ->
+                navController.navigate("album/${Uri.encode(albumTitle)}")
+            },
+            onGoToArtist = { artistName ->
+                navController.navigate("artist/${Uri.encode(artistName)}")
             }
         )
     }
@@ -605,50 +626,32 @@ private fun LibraryCategoryDrillDown(
                             tint = TintBlue
                         )
                     }
-                    DropdownMenu(
+                    val availableSorts = if (category == LibraryCategory.ALBUMS || category == LibraryCategory.SONGS) {
+                        listOf(
+                            LibrarySortOption.RECENT to stringResource(R.string.library_sort_recent),
+                            LibrarySortOption.TITLE to stringResource(R.string.library_sort_title),
+                            LibrarySortOption.ARTIST to stringResource(R.string.library_sort_artist)
+                        )
+                    } else {
+                        listOf(
+                            LibrarySortOption.RECENT to stringResource(R.string.library_sort_recent),
+                            LibrarySortOption.TITLE to stringResource(R.string.library_sort_title)
+                        )
+                    }
+                    SonnetFrostedMenu(
                         expanded = showSortMenu,
                         onDismissRequest = { showSortMenu = false },
-                        containerColor = Surface2
-                    ) {
-                        val availableSorts = if (category == LibraryCategory.ALBUMS || category == LibraryCategory.SONGS) {
-                            listOf(
-                                LibrarySortOption.RECENT to stringResource(R.string.library_sort_recent),
-                                LibrarySortOption.TITLE to stringResource(R.string.library_sort_title),
-                                LibrarySortOption.ARTIST to stringResource(R.string.library_sort_artist)
-                            )
-                        } else {
-                            listOf(
-                                LibrarySortOption.RECENT to stringResource(R.string.library_sort_recent),
-                                LibrarySortOption.TITLE to stringResource(R.string.library_sort_title)
-                            )
-                        }
-                        availableSorts.forEach { (option, label) ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = label,
-                                        color = if (sortOption == option) TintBlue else TextPrimary,
-                                        fontWeight = if (sortOption == option) FontWeight.SemiBold else FontWeight.Normal
-                                    )
-                                },
-                                trailingIcon = {
-                                    if (sortOption == option) {
-                                        Icon(
-                                            imageVector = SonnetIcons.Check,
-                                            contentDescription = null,
-                                            tint = TintBlue,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                },
+                        options = availableSorts.map { (option, label) ->
+                            SonnetFrostedMenuOption(
+                                label = label,
+                                selected = sortOption == option,
+                                testTag = "library_sort_option_${option.name.lowercase()}",
                                 onClick = {
-                                    haptics.tap()
                                     onSortChange(option)
-                                    showSortMenu = false
                                 }
                             )
                         }
-                    }
+                    )
                 }
 
                 if (category != LibraryCategory.SONGS) {

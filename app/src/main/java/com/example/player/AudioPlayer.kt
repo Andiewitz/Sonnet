@@ -178,6 +178,9 @@ class AudioPlayer(
     }
 
     private fun setupPlayer() {
+        player.shuffleModeEnabled = queueManager.shuffleModeEnabled.value
+        player.repeatMode = queueManager.repeatMode.value
+
         player.addAnalyticsListener(object : AnalyticsListener {
             override fun onAudioSessionIdChanged(
                 eventTime: AnalyticsListener.EventTime,
@@ -293,6 +296,20 @@ class AudioPlayer(
         loadAndStart(track, applyFadeIn = _crossfadeEnabled.value)
     }
 
+    fun playNext(track: Track) {
+        val shouldStartImmediately = queueManager.playNext(track)
+        if (shouldStartImmediately || _currentTrack.value == null) {
+            loadAndStart(track, applyFadeIn = _crossfadeEnabled.value)
+        }
+    }
+
+    fun addToQueue(track: Track) {
+        val shouldStartImmediately = queueManager.addToQueue(track)
+        if (shouldStartImmediately || _currentTrack.value == null) {
+            loadAndStart(track, applyFadeIn = _crossfadeEnabled.value)
+        }
+    }
+
     private fun loadAndStart(track: Track, applyFadeIn: Boolean, isTransitionSwitch: Boolean = false) {
         if (!isTransitionSwitch) {
             fadeController.cancelAndRestore()
@@ -350,6 +367,18 @@ class AudioPlayer(
         }
     }
 
+    fun setShuffleMode(enabled: Boolean) {
+        queueManager.setShuffleMode(enabled)
+        player.shuffleModeEnabled = enabled
+        scope.launch {
+            try {
+                userPreferencesDataStore.setShuffleMode(enabled)
+            } catch (e: Exception) {
+                Log.e("AudioPlayer", "Error saving shuffle mode: ${e.message}")
+            }
+        }
+    }
+
     fun toggleShuffle() {
         val newShuffle = queueManager.toggleShuffle()
         player.shuffleModeEnabled = newShuffle
@@ -358,6 +387,19 @@ class AudioPlayer(
                 userPreferencesDataStore.setShuffleMode(newShuffle)
             } catch (e: Exception) {
                 Log.e("AudioPlayer", "Error saving shuffle mode: ${e.message}")
+            }
+        }
+    }
+
+    fun setRepeatMode(mode: Int) {
+        queueManager.setRepeatMode(mode)
+        val syncedMode = queueManager.repeatMode.value
+        player.repeatMode = syncedMode
+        scope.launch {
+            try {
+                userPreferencesDataStore.setRepeatMode(syncedMode)
+            } catch (e: Exception) {
+                Log.e("AudioPlayer", "Error saving repeat mode: ${e.message}")
             }
         }
     }

@@ -2,6 +2,7 @@ package com.example
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -438,6 +439,14 @@ class MainActivity : ComponentActivity() {
                             NowPlayingScreen(
                                 trackId = track.id,
                                 onBackClick = { isNowPlayingOpen = false },
+                                onNavigateToAlbum = { albumTitle ->
+                                    isNowPlayingOpen = false
+                                    navController.navigate("album/${Uri.encode(albumTitle)}")
+                                },
+                                onNavigateToArtist = { artistName ->
+                                    isNowPlayingOpen = false
+                                    navController.navigate("artist/${Uri.encode(artistName)}")
+                                },
                                 onVerticalDrag = { delta ->
                                     isDraggingNowPlaying = true
                                     val next = (nowPlayingDragOffsetY + delta).coerceAtLeast(0f)

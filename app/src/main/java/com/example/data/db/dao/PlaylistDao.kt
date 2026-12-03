@@ -26,6 +26,9 @@ interface PlaylistDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertPlaylistTrackCrossRef(crossRef: PlaylistTrackCrossRef)
 
+    @Query("DELETE FROM playlist_track WHERE playlistId = :playlistId AND trackId = :trackId")
+    suspend fun deletePlaylistTrackCrossRef(playlistId: Long, trackId: Long)
+
     @Query("""
         SELECT tracks.* FROM tracks 
         INNER JOIN playlist_track ON tracks.id = playlist_track.trackId 

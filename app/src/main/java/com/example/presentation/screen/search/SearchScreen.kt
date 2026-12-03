@@ -54,6 +54,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -67,6 +68,7 @@ import com.example.domain.model.Album
 import com.example.domain.model.Track
 import com.example.presentation.component.AddToPlaylistDialog
 import com.example.presentation.component.AlbumArt
+import com.example.presentation.component.TrackActionSheet
 import com.example.presentation.component.TrackItem
 import com.example.presentation.theme.BgPrimary
 import com.example.presentation.theme.CuratedTitleStyle
@@ -105,6 +107,7 @@ fun SearchScreen(
     onTrackClick: (Track) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     val appContainer = (context.applicationContext as SonnetApplication).container
     val viewModel: SearchViewModel = viewModel(
         factory = SearchViewModel.provideFactory(
@@ -125,6 +128,7 @@ fun SearchScreen(
     val isPlaybackPlaying by appContainer.audioPlayer.isPlaying.collectAsStateWithLifecycle()
 
     val (filteredTracks, matchedAlbums, matchedArtists) = searchResults
+    var actionTrack by remember { mutableStateOf<Track?>(null) }
     var trackToAddByDialog by remember { mutableStateOf<Track?>(null) }
     var isSearchFocused by remember { mutableStateOf(false) }
 
@@ -432,7 +436,8 @@ fun SearchScreen(
                                                     onTrackClick(track)
                                                 },
                                                 onMoreClick = {
-                                                    trackToAddByDialog = track
+                                                    focusManager.clearFocus()
+                                                    actionTrack = track
                                                 }
                                             )
                                             HorizontalDivider(
@@ -557,6 +562,20 @@ fun SearchScreen(
                 }
             }
         }
+    }
+
+    actionTrack?.let { track ->
+        TrackActionSheet(
+            track = track,
+            onDismiss = { actionTrack = null },
+            onAddToPlaylist = { trackToAddByDialog = track },
+            onGoToAlbum = { albumTitle ->
+                navController.navigate("album/${Uri.encode(albumTitle)}")
+            },
+            onGoToArtist = { artistName ->
+                navController.navigate("artist/${Uri.encode(artistName)}")
+            }
+        )
     }
 
     trackToAddByDialog?.let { track ->

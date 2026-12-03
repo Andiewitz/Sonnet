@@ -1,5 +1,6 @@
 package com.example.presentation.screen.playlist
 
+import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -77,6 +78,7 @@ import com.example.presentation.component.AlbumArt
 import com.example.presentation.component.PlaylistArtwork
 import com.example.presentation.component.SonnetBottomSheet
 import com.example.presentation.component.SonnetSheetHeader
+import com.example.presentation.component.TrackActionSheet
 import com.example.presentation.component.TrackItem
 import com.example.presentation.theme.ArtShadow
 import com.example.presentation.theme.BgPrimary
@@ -116,6 +118,7 @@ fun PlaylistDetailScreen(
             appContainer.getAllTracksUseCase,
             appContainer.getTracksForPlaylistUseCase,
             appContainer.addToPlaylistUseCase,
+            appContainer.removeFromPlaylistUseCase,
             appContainer.audioPlayer
         )
     )
@@ -125,6 +128,7 @@ fun PlaylistDetailScreen(
     val currentTrack by viewModel.audioPlayer.currentTrack.collectAsStateWithLifecycle()
     val isPlaybackPlaying by viewModel.audioPlayer.isPlaying.collectAsStateWithLifecycle()
 
+    var actionTrack by remember { mutableStateOf<Track?>(null) }
     var trackToAdd by remember { mutableStateOf<Track?>(null) }
     var showAddSongsSheet by rememberSaveable { mutableStateOf(false) }
 
@@ -402,7 +406,7 @@ fun PlaylistDetailScreen(
                                 isPlaying = currentTrack?.id == track.id,
                                 isPlaybackPaused = !isPlaybackPlaying,
                                 onClick = { viewModel.audioPlayer.setPlaylist(tracks, index) },
-                                onMoreClick = { trackToAdd = track }
+                                onMoreClick = { actionTrack = track }
                             )
                             HorizontalDivider(
                                 color = SeparatorColor,
@@ -413,6 +417,25 @@ fun PlaylistDetailScreen(
                 }
             }
         }
+    }
+
+    actionTrack?.let { track ->
+        TrackActionSheet(
+            track = track,
+            onDismiss = { actionTrack = null },
+            onAddToPlaylist = { trackToAdd = track },
+            onGoToAlbum = { albumTitle ->
+                navController.navigate("album/${Uri.encode(albumTitle)}")
+            },
+            onGoToArtist = { artistName ->
+                navController.navigate("artist/${Uri.encode(artistName)}")
+            },
+            onRemoveFromPlaylist = if (playlistId > 0L) {
+                { viewModel.removeTrackFromPlaylist(track.id) }
+            } else {
+                null
+            }
+        )
     }
 
     trackToAdd?.let { track ->

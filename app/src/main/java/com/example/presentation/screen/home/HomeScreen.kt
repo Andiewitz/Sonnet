@@ -65,6 +65,7 @@ import com.example.presentation.component.PlaylistArtwork
 import com.example.presentation.component.PlaylistCardSkeleton
 import com.example.presentation.component.ProvideShimmer
 import com.example.presentation.component.RecentTrackCardSkeleton
+import com.example.presentation.component.TrackActionSheet
 import com.example.presentation.component.TrackItem
 import com.example.presentation.component.TrackItemSkeleton
 import com.example.presentation.theme.BgPrimary
@@ -113,6 +114,7 @@ fun HomeScreen(navController: NavController) {
     val userName by appContainer.userPreferencesDataStore.userName
         .collectAsStateWithLifecycle(initialValue = "Andrei")
 
+    var actionTrack by remember { mutableStateOf<Track?>(null) }
     var trackToAdd by remember { mutableStateOf<Track?>(null) }
     var showEqualizer by remember { mutableStateOf(false) }
 
@@ -330,7 +332,7 @@ fun HomeScreen(navController: NavController) {
                                     isPlaying = currentTrack?.id == track.id,
                                     isPlaybackPaused = !isPlaybackPlaying,
                                     onClick = { viewModel.playTopPickTrack(track) },
-                                    onMoreClick = { trackToAdd = track }
+                                    onMoreClick = { actionTrack = track }
                                 )
                                 HorizontalDivider(
                                     color = SeparatorColor,
@@ -343,6 +345,20 @@ fun HomeScreen(navController: NavController) {
                 }
             }
         }
+    }
+
+    actionTrack?.let { track ->
+        TrackActionSheet(
+            track = track,
+            onDismiss = { actionTrack = null },
+            onAddToPlaylist = { trackToAdd = track },
+            onGoToAlbum = { albumTitle ->
+                navController.navigate("album/${Uri.encode(albumTitle)}")
+            },
+            onGoToArtist = { artistName ->
+                navController.navigate("artist/${Uri.encode(artistName)}")
+            }
+        )
     }
 
     trackToAdd?.let { track ->

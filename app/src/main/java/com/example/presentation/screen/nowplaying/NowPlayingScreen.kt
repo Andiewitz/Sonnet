@@ -29,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,6 +47,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.SonnetApplication
 import com.example.presentation.component.AddToPlaylistDialog
 import com.example.presentation.component.EqualizerBottomSheet
+import com.example.presentation.component.TrackActionSheet
 import com.example.presentation.theme.BgPrimary
 import com.example.presentation.theme.LocalMotionSettings
 import com.example.presentation.theme.Radius5
@@ -53,12 +55,15 @@ import com.example.presentation.theme.SonnetMotion
 import com.example.presentation.theme.TextPrimary
 import com.example.presentation.theme.rememberArtworkTint
 import com.example.presentation.theme.sonnetClickable
+import kotlinx.coroutines.launch
 
 @Composable
 fun NowPlayingScreen(
     trackId: Long,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onNavigateToAlbum: (String) -> Unit = {},
+    onNavigateToArtist: (String) -> Unit = {},
     onVerticalDrag: (Float) -> Unit = {},
     onVerticalDragEnd: () -> Unit = {},
     onVerticalDragCancel: () -> Unit = {}
@@ -83,10 +88,14 @@ fun NowPlayingScreen(
     val repeatMode by viewModel.repeatMode.collectAsStateWithLifecycle()
     val queueTracks by viewModel.queueTracks.collectAsStateWithLifecycle()
     val isEqEnabled by appContainer.audioPlayer.equalizerManager.isEnabled.collectAsStateWithLifecycle()
+    val favoriteTrackIds by appContainer.userPreferencesDataStore.favoriteTrackIds
+        .collectAsStateWithLifecycle(initialValue = emptySet())
+    val coroutineScope = rememberCoroutineScope()
 
     var isQueueVisible by rememberSaveable { mutableStateOf(false) }
-    var isLiked by remember(track?.id) { mutableStateOf(false) }
+    val isLiked = track?.id?.let { favoriteTrackIds.contains(it) } == true
     var skipDirection by remember { mutableIntStateOf(1) }
+    var showTrackActions by remember { mutableStateOf(false) }
     var showAddToPlaylistDialog by remember { mutableStateOf(false) }
     var showEqualizer by remember { mutableStateOf(false) }
 
@@ -99,13 +108,11 @@ fun NowPlayingScreen(
     val topBackdropColor = lerp(artworkTint, Color.White, 0.06f)
     val bottomBackdropColor = lerp(artworkTint, BgPrimary, 0.42f)
 
-    val shareTrack: () -> Unit = {
-        track?.let { current ->
-            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, "${current.title} — ${current.artist}")
+    val toggleFavorite: () -> Unit = {
+        track?.id?.let { id ->
+            coroutineScope.launch {
+                appContainer.userPreferencesDataStore.toggleFavoriteTrack(id)
             }
-            context.startActivity(Intent.createChooser(shareIntent, "Share track"))
         }
     }
 
@@ -190,9 +197,8 @@ fun NowPlayingScreen(
                         isLiked = isLiked,
                         shuffleModeEnabled = shuffleModeEnabled,
                         repeatMode = repeatMode,
-                        onToggleLike = { isLiked = !isLiked },
-                        onAddToPlaylist = { showAddToPlaylistDialog = true },
-                        onShare = shareTrack,
+                        onToggleLike = toggleFavorite,
+                        onMoreClick = { showTrackActions = true },
                         onToggleShuffle = { viewModel.toggleShuffle() },
                         onToggleRepeat = { viewModel.toggleRepeat() },
                         onSelectQueueTrack = { index ->
@@ -210,9 +216,8 @@ fun NowPlayingScreen(
                         isLiked = isLiked,
                         skipDirection = skipDirection,
                         artworkTint = artworkTint,
-                        onToggleLike = { isLiked = !isLiked },
-                        onAddToPlaylist = { showAddToPlaylistDialog = true },
-                        onShare = shareTrack,
+                        onToggleLike = toggleFavorite,
+                        onMoreClick = { showTrackActions = true },
                         onVerticalDrag = onVerticalDrag,
                         onVerticalDragEnd = onVerticalDragEnd,
                         onVerticalDragCancel = onVerticalDragCancel
@@ -252,6 +257,17 @@ fun NowPlayingScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
         }
+    }
+
+    if (showTrackActions && track != null) {
+        TrackActionSheet(
+            track = track!!,
+            showQueueActions = false,
+            onDismiss = { showTrackActions = false },
+            onAddToPlaylist = { showAddToPlaylistDialog = true },
+            onGoToAlbum = onNavigateToAlbum,
+            onGoToArtist = onNavigateToArtist
+        )
     }
 
     if (showAddToPlaylistDialog && track != null) {

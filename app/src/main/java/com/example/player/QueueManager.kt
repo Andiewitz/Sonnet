@@ -65,6 +65,41 @@ class QueueManager {
         }
     }
 
+    fun playNext(track: Track): Boolean {
+        val current = _playlist.value
+        if (current.isEmpty()) {
+            _playlist.value = listOf(track)
+            currentTrackIndex = 0
+            return true
+        }
+        val mutable = current.toMutableList()
+        val activeIdx = currentTrackIndex.coerceIn(0, mutable.lastIndex)
+        val existingIdx = mutable.indexOfFirst { it.id == track.id }
+        var adjustedActiveIdx = activeIdx
+        if (existingIdx != -1 && existingIdx != activeIdx) {
+            mutable.removeAt(existingIdx)
+            if (existingIdx < adjustedActiveIdx) {
+                adjustedActiveIdx--
+            }
+        }
+        val insertIdx = (adjustedActiveIdx + 1).coerceIn(0, mutable.size)
+        mutable.add(insertIdx, track)
+        currentTrackIndex = adjustedActiveIdx
+        _playlist.value = mutable
+        return false
+    }
+
+    fun addToQueue(track: Track): Boolean {
+        val current = _playlist.value
+        if (current.isEmpty()) {
+            _playlist.value = listOf(track)
+            currentTrackIndex = 0
+            return true
+        }
+        _playlist.value = current + track
+        return false
+    }
+
     fun peekNextTrack(currentTrack: Track?): Track? {
         val list = _playlist.value
         if (list.isEmpty()) return null

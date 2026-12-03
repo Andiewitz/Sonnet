@@ -38,4 +38,8 @@ class PlaylistRepositoryImpl(
     override suspend fun addTrackToPlaylist(playlistId: Long, trackId: Long) {
         playlistDao.insertPlaylistTrackCrossRef(PlaylistTrackCrossRef(playlistId, trackId))
     }
+
+    override suspend fun removeTrackFromPlaylist(playlistId: Long, trackId: Long) {
+        playlistDao.deletePlaylistTrackCrossRef(playlistId, trackId)
+    }
 }

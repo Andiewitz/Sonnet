@@ -314,4 +314,74 @@ internal object SonnetActionIcons {
             }
         }
     }
+
+    val PlayNext: ImageVector by lazy {
+        buildSonnetIcon("SonnetPlayNext", autoMirror = true) {
+            strokePath(strokeWidth = 1.9f) {
+                // Top queue insertion bar
+                moveTo(12.2f, 7.0f)
+                lineTo(20.0f, 7.0f)
+                // Curved arrow pointing into top slot
+                moveTo(4.4f, 11.4f)
+                curveTo(4.4f, 8.5f, 6.1f, 7.0f, 9.6f, 7.0f)
+                moveTo(7.4f, 4.7f)
+                lineTo(9.8f, 7.0f)
+                lineTo(7.4f, 9.3f)
+                // Remaining queue lines
+                moveTo(4.4f, 13.0f)
+                lineTo(20.0f, 13.0f)
+                moveTo(4.4f, 17.8f)
+                lineTo(20.0f, 17.8f)
+            }
+        }
+    }
+
+    val AddToQueue: ImageVector by lazy {
+        buildSonnetIcon("SonnetAddToQueue", autoMirror = true) {
+            strokePath(strokeWidth = 1.9f) {
+                // Existing queue lines
+                moveTo(4.4f, 6.8f)
+                lineTo(20.0f, 6.8f)
+                moveTo(4.4f, 11.6f)
+                lineTo(20.0f, 11.6f)
+                // Curved arrow pointing into bottom slot
+                moveTo(4.4f, 13.2f)
+                curveTo(4.4f, 16.1f, 6.1f, 17.6f, 9.6f, 17.6f)
+                moveTo(7.4f, 15.3f)
+                lineTo(9.8f, 17.6f)
+                lineTo(7.4f, 19.9f)
+                // Bottom queue append bar
+                moveTo(12.2f, 17.6f)
+                lineTo(20.0f, 17.6f)
+            }
+        }
+    }
+
+    val Trash: ImageVector by lazy {
+        buildSonnetIcon("SonnetTrash") {
+            strokePath(strokeWidth = 1.85f) {
+                // Top handle & lid bar
+                moveTo(9.2f, 6.4f)
+                lineTo(9.2f, 4.8f)
+                curveTo(9.2f, 4.15f, 9.75f, 3.6f, 10.4f, 3.6f)
+                lineTo(13.6f, 3.6f)
+                curveTo(14.25f, 3.6f, 14.8f, 4.15f, 14.8f, 4.8f)
+                lineTo(14.8f, 6.4f)
+                moveTo(4.6f, 6.4f)
+                lineTo(19.4f, 6.4f)
+                // Tapered rounded bin
+                moveTo(6.3f, 6.4f)
+                lineTo(7.2f, 18.6f)
+                curveTo(7.3f, 19.7f, 8.2f, 20.4f, 9.3f, 20.4f)
+                lineTo(14.7f, 20.4f)
+                curveTo(15.8f, 20.4f, 16.7f, 19.7f, 16.8f, 18.6f)
+                lineTo(17.7f, 6.4f)
+                // Inner vertical ribs
+                moveTo(10.2f, 10.2f)
+                lineTo(10.5f, 16.6f)
+                moveTo(13.8f, 10.2f)
+                lineTo(13.5f, 16.6f)
+            }
+        }
+    }
 }

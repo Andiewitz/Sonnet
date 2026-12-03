@@ -47,8 +47,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -115,8 +113,7 @@ internal fun ArtworkPlayerView(
     skipDirection: Int,
     artworkTint: Color,
     onToggleLike: () -> Unit,
-    onAddToPlaylist: () -> Unit,
-    onShare: () -> Unit,
+    onMoreClick: () -> Unit,
     onVerticalDrag: (Float) -> Unit,
     onVerticalDragEnd: () -> Unit,
     onVerticalDragCancel: () -> Unit,
@@ -271,8 +268,7 @@ internal fun ArtworkPlayerView(
                 isLiked = isLiked,
                 hasTrack = track != null,
                 onToggleLike = onToggleLike,
-                onAddToPlaylist = onAddToPlaylist,
-                onShare = onShare
+                onMoreClick = onMoreClick
             )
         }
 
@@ -289,8 +285,7 @@ internal fun QueuePlayerView(
     shuffleModeEnabled: Boolean,
     repeatMode: Int,
     onToggleLike: () -> Unit,
-    onAddToPlaylist: () -> Unit,
-    onShare: () -> Unit,
+    onMoreClick: () -> Unit,
     onToggleShuffle: () -> Unit,
     onToggleRepeat: () -> Unit,
     onSelectQueueTrack: (Int) -> Unit,
@@ -367,8 +362,7 @@ internal fun QueuePlayerView(
                 isLiked = isLiked,
                 hasTrack = currentTrack != null,
                 onToggleLike = onToggleLike,
-                onAddToPlaylist = onAddToPlaylist,
-                onShare = onShare
+                onMoreClick = onMoreClick
             )
         }
 
@@ -606,12 +600,10 @@ internal fun PlayerActionPills(
     isLiked: Boolean,
     hasTrack: Boolean,
     onToggleLike: () -> Unit,
-    onAddToPlaylist: () -> Unit,
-    onShare: () -> Unit
+    onMoreClick: () -> Unit
 ) {
     val haptics = LocalSonnetHaptics.current
     val reducedMotion = LocalMotionSettings.current.reducedMotion
-    var showMoreMenu by remember { mutableStateOf(false) }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -690,93 +682,37 @@ internal fun PlayerActionPills(
             }
         }
 
-        // Circular More Pill with anchored DropdownMenu (Add to Playlist + Share)
-        Box {
-            val moreInteraction = remember { MutableInteractionSource() }
+        // Circular More Pill opening the Track Action Sheet
+        val moreInteraction = remember { MutableInteractionSource() }
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .sonnetPressScale(moreInteraction, scaleDown = 0.88f)
+                .clip(CircleShape)
+                .clickable(
+                    interactionSource = moreInteraction,
+                    indication = ripple(bounded = true),
+                    enabled = hasTrack,
+                    onClick = {
+                        haptics.tap()
+                        onMoreClick()
+                    }
+                )
+                .testTag("now_playing_more_button"),
+            contentAlignment = Alignment.Center
+        ) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .sonnetPressScale(moreInteraction, scaleDown = 0.88f)
+                    .size(34.dp)
                     .clip(CircleShape)
-                    .clickable(
-                        interactionSource = moreInteraction,
-                        indication = ripple(bounded = true),
-                        enabled = hasTrack,
-                        onClick = {
-                            haptics.tap()
-                            showMoreMenu = true
-                        }
-                    )
-                    .testTag("now_playing_more_button"),
+                    .background(PlayerPillGlass),
                 contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(PlayerPillGlass),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = SonnetIcons.Ellipsis,
-                        contentDescription = "More options",
-                        tint = TextPrimary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-
-            DropdownMenu(
-                expanded = showMoreMenu,
-                onDismissRequest = { showMoreMenu = false },
-                shape = RoundedCornerShape(Radius4),
-                containerColor = Surface2
-            ) {
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = "Add to Playlist",
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                            color = TextPrimary
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = SonnetIcons.PlaylistAdd,
-                            contentDescription = null,
-                            tint = TextPrimary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    },
-                    onClick = {
-                        haptics.tap()
-                        showMoreMenu = false
-                        onAddToPlaylist()
-                    },
-                    modifier = Modifier.testTag("now_playing_menu_add_playlist")
-                )
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = "Share",
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                            color = TextPrimary
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = SonnetIcons.Share,
-                            contentDescription = null,
-                            tint = TextPrimary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    },
-                    onClick = {
-                        haptics.tap()
-                        showMoreMenu = false
-                        onShare()
-                    },
-                    modifier = Modifier.testTag("now_playing_menu_share")
+                Icon(
+                    imageVector = SonnetIcons.Ellipsis,
+                    contentDescription = "More options",
+                    tint = TextPrimary,
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
