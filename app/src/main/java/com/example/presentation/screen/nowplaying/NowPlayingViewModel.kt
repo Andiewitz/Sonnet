@@ -21,6 +21,7 @@ class NowPlayingViewModel(
     val currentPosition: StateFlow<Long> = audioPlayer.currentPosition
     val shuffleModeEnabled: StateFlow<Boolean> = audioPlayer.shuffleModeEnabled
     val repeatMode: StateFlow<Int> = audioPlayer.repeatMode
+    val queueTracks: StateFlow<List<Track>> = audioPlayer.queueManager.playlist
 
     fun togglePlayPause() {
         audioPlayer.togglePlayPause()
@@ -33,19 +34,26 @@ class NowPlayingViewModel(
     fun toggleRepeat() {
         audioPlayer.toggleRepeat()
     }
-    
+
     fun skipToNext() {
         audioPlayer.skipToNext()
     }
-    
+
     fun skipToPrevious() {
         audioPlayer.skipToPrevious()
     }
-    
+
     fun seekTo(position: Long) {
         audioPlayer.seekTo(position)
     }
-    
+
+    fun playQueueTrack(index: Int) {
+        val currentQueue = queueTracks.value
+        if (index in currentQueue.indices) {
+            audioPlayer.setPlaylist(currentQueue, index)
+        }
+    }
+
     fun loadTrack(id: Long) {
         viewModelScope.launch {
             val track = getTrackByIdUseCase(id)

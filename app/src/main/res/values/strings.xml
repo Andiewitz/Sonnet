@@ -31,4 +31,46 @@
     <string name="settings_section_about">About</string>
     <string name="settings_about_app_title">Sonnet</string>
     <string name="settings_about_app_subtitle">Local music player</string>
+
+    <string name="library_title">Library</string>
+    <string name="library_new_playlist">New playlist</string>
+    <string name="library_filter_placeholder">Filter playlists, albums, artists, songs</string>
+    <string name="library_filter_category_placeholder">Filter %1$s</string>
+    <string name="library_clear_filter">Clear filter</string>
+    <string name="library_back">Back to Library</string>
+    <string name="library_toggle_view">Toggle grid or list view</string>
+    <string name="library_sort">Sort</string>
+    <string name="library_sort_recent">Recently added</string>
+    <string name="library_sort_title">Title (A–Z)</string>
+    <string name="library_sort_artist">Artist (A–Z)</string>
+
+    <string name="library_cat_playlists">Playlists</string>
+    <string name="library_cat_artists">Artists</string>
+    <string name="library_cat_albums">Albums</string>
+    <string name="library_cat_songs">Songs</string>
+
+    <string name="library_recently_added">Recently Added</string>
+    <string name="library_playlist_badge">Playlist</string>
+    <string name="library_play_all">Play</string>
+    <string name="library_shuffle_all">Shuffle</string>
+
+    <string name="library_empty_title">No songs found</string>
+    <string name="library_empty_body">Songs are detected automatically, or you can scan your device storage.</string>
+    <string name="library_scan_button">Scan device for songs</string>
+    <string name="library_scanning">Scanning device storage…</string>
+    <string name="library_scan_success">Library updated</string>
+    <string name="library_scan_error">Scan failed</string>
+
+    <string name="library_no_playlists_title">No playlists yet</string>
+    <string name="library_no_playlists_body">Tap + to create a playlist and organize your tracks.</string>
+    <string name="library_no_albums">No albums found</string>
+    <string name="library_no_artists">No artists found</string>
+    <string name="library_no_songs">No songs found</string>
+    <string name="library_no_filter_results">No matches found</string>
+    <string name="library_no_filter_results_body">Try a different keyword or clear the filter.</string>
+
+    <string name="library_create_playlist_title">New Playlist</string>
+    <string name="library_create_playlist_label">Playlist name</string>
+    <string name="library_create_button">Create</string>
+    <string name="library_cancel_button">Cancel</string>
 </resources>

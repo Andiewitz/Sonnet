@@ -1,41 +1,109 @@
 package com.example.presentation.screen.playlist
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import com.example.SonnetApplication
 import com.example.domain.model.Track
+import com.example.presentation.component.AddToPlaylistDialog
 import com.example.presentation.component.AlbumArt
 import com.example.presentation.component.PlaylistArtwork
 import com.example.presentation.component.TrackItem
-import com.example.presentation.theme.*
+import com.example.presentation.theme.ArtShadow
+import com.example.presentation.theme.BgPrimary
+import com.example.presentation.theme.GlassBg
+import com.example.presentation.theme.LiquidGlassSurface
+import com.example.presentation.theme.LocalMotionSettings
+import com.example.presentation.theme.LocalSonnetHaptics
+import com.example.presentation.theme.MonoTextStyle
+import com.example.presentation.theme.PillShape
+import com.example.presentation.theme.Radius2
+import com.example.presentation.theme.Radius4
+import com.example.presentation.theme.Radius5
+import com.example.presentation.theme.SeparatorColor
+import com.example.presentation.theme.SonnetHapticType
+import com.example.presentation.theme.SonnetIcons
+import com.example.presentation.theme.SonnetMotion
+import com.example.presentation.theme.Surface1
+import com.example.presentation.theme.Surface2
+import com.example.presentation.theme.TextPrimary
+import com.example.presentation.theme.TextSecondary
+import com.example.presentation.theme.TextTertiary
+import com.example.presentation.theme.TintBlue
+import com.example.presentation.theme.animatedFocusBorder
+import com.example.presentation.theme.rememberArtworkTint
+import com.example.presentation.theme.sonnetClickable
+import com.example.presentation.theme.sonnetPressScale
+import com.example.presentation.theme.staggeredEntrance
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlaylistDetailScreen(
     playlistId: Long,
@@ -56,172 +124,293 @@ fun PlaylistDetailScreen(
 
     val tracks by viewModel.tracks.collectAsStateWithLifecycle()
     val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
+    val currentTrack by viewModel.audioPlayer.currentTrack.collectAsStateWithLifecycle()
+    val isPlaybackPlaying by viewModel.audioPlayer.isPlaying.collectAsStateWithLifecycle()
+
     var trackToAdd by remember { mutableStateOf<Track?>(null) }
     var showAddSongsSheet by rememberSaveable { mutableStateOf(false) }
 
     val artworkUris = remember(tracks) {
         tracks.mapNotNull { it.albumArtUri }.take(4)
     }
+    val primaryArtworkUri = remember(artworkUris) {
+        artworkUris.firstOrNull()
+    }
+    val totalDurationMs = remember(tracks) {
+        tracks.sumOf { it.durationMs.coerceAtLeast(0L) }
+    }
+    val artworkTint by rememberArtworkTint(primaryArtworkUri)
+    val haptics = LocalSonnetHaptics.current
 
     Scaffold(
         containerColor = BgPrimary,
-        contentWindowInsets = WindowInsets(0.dp),
-        topBar = {
-            TopAppBar(
-                title = {},
-                navigationIcon = {
-                    IconButton(
-                        onClick = { navController.popBackStack() },
-                        modifier = Modifier
-                            .padding(8.dp)
-                            .background(BgSecondary.copy(alpha = 0.6f), CircleShape)
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TextPrimary)
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent
-                )
-            )
-        }
+        contentWindowInsets = WindowInsets(0.dp)
     ) { padding ->
-        LazyColumn(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
-            contentPadding = PaddingValues(bottom = 100.dp)
-        ) {
-            // Spotify Hero Header
-            item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    PlaylistArtwork(
-                        artworkUris = artworkUris,
-                        isAllSongs = (playlistId == -1L),
-                        modifier = Modifier
-                            .size(180.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                .background(BgPrimary)
+                .drawBehind {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(artworkTint, BgPrimary),
+                            startY = 0f,
+                            endY = (size.height * 0.72f).coerceAtLeast(1f)
+                        )
                     )
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    Text(
-                        text = playlistName,
-                        style = MaterialTheme.typography.headlineLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary
-                    )
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    Text(
-                        text = "${tracks.size} tracks",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary
-                    )
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (tracks.isNotEmpty()) {
-                            // Shuffle Play button
-                            IconButton(
-                                onClick = {
-                                    val shuffled = tracks.shuffled()
-                                    viewModel.audioPlayer.setPlaylist(shuffled, 0)
-                                },
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .background(BgTertiary, CircleShape)
-                            ) {
-                                Icon(Icons.Default.Shuffle, contentDescription = "Shuffle", tint = TextPrimary)
-                            }
-
-                            Spacer(modifier = Modifier.width(16.dp))
-
-                            // Main Play FAB Button
-                            FloatingActionButton(
-                                onClick = {
-                                    viewModel.audioPlayer.setPlaylist(tracks, 0)
-                                },
-                                containerColor = AccentPrimary,
-                                contentColor = Color.Black,
-                                shape = CircleShape,
-                                modifier = Modifier.size(56.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.PlayArrow,
-                                    contentDescription = "Play Playlist",
-                                    modifier = Modifier.size(32.dp)
-                                )
-                            }
-
-                            if (playlistId != -1L) {
-                                Spacer(modifier = Modifier.width(16.dp))
-                            }
-                        }
-
-                        // Single Add Songs Button
-                        if (playlistId != -1L) {
-                            OutlinedButton(
-                                onClick = { showAddSongsSheet = true },
-                                border = ButtonDefaults.outlinedButtonBorder.copy(
-                                    brush = androidx.compose.ui.graphics.SolidColor(BorderSubtle)
-                                ),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary),
-                                modifier = Modifier.height(44.dp)
-                            ) {
-                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Add Songs", fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(24.dp))
                 }
-            }
-
-            if (tracks.isEmpty()) {
-                item {
-                    Box(
+                .padding(padding),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 600.dp),
+                contentPadding = PaddingValues(top = 8.dp, bottom = 128.dp)
+            ) {
+                item(key = "playlist_top_bar") {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(32.dp),
-                        contentAlignment = Alignment.Center
+                            .statusBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "This playlist has no songs yet.\nTap 'Add Songs' to add music!",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = TextSecondary,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        )
+                        val backInteraction = remember { MutableInteractionSource() }
+                        LiquidGlassSurface(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .sonnetPressScale(backInteraction, scaleDown = 0.90f)
+                                .testTag("playlist_back_button"),
+                            shape = CircleShape,
+                            elevation = 8.dp
+                        ) {
+                            IconButton(
+                                onClick = {
+                                    haptics.tap()
+                                    navController.popBackStack()
+                                },
+                                interactionSource = backInteraction,
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                Icon(
+                                    imageVector = SonnetIcons.ChevronLeft,
+                                    contentDescription = "Back",
+                                    tint = TextPrimary
+                                )
+                            }
+                        }
                     }
                 }
-            } else {
-                itemsIndexed(tracks, key = { _, track -> track.id }) { index, track ->
-                    Column(modifier = Modifier.animateItem()) {
-                        TrackItem(
-                            track = track,
-                            onClick = {
-                                viewModel.audioPlayer.setPlaylist(tracks, index)
-                            },
-                            onMoreClick = {
-                                trackToAdd = track
+
+                // Centered Playlist Header (Section 10)
+                item(key = "playlist_header") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp, vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        PlaylistArtwork(
+                            artworkUris = artworkUris,
+                            isAllSongs = (playlistId == -1L),
+                            modifier = Modifier
+                                .padding(horizontal = 8.dp)
+                                .widthIn(max = 240.dp)
+                                .fillMaxWidth()
+                                .aspectRatio(1f)
+                                .shadow(
+                                    elevation = 20.dp,
+                                    shape = RoundedCornerShape(Radius4),
+                                    ambientColor = ArtShadow,
+                                    spotColor = ArtShadow
+                                )
+                                .clip(RoundedCornerShape(Radius4))
+                                .border(1.dp, SeparatorColor, RoundedCornerShape(Radius4))
+                        )
+
+                        Spacer(modifier = Modifier.height(20.dp))
+
+                        Text(
+                            text = playlistName,
+                            style = MaterialTheme.typography.displaySmall,
+                            color = TextPrimary,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        val songCountLabel = if (tracks.size == 1) "1 song" else "${tracks.size} songs"
+                        val durationMinutes = (totalDurationMs / 60_000L).coerceAtLeast(0L)
+                        val metaText = if (durationMinutes > 0L) {
+                            "$songCountLabel • ${durationMinutes}m"
+                        } else {
+                            songCountLabel
+                        }
+                        Text(
+                            text = metaText,
+                            style = MonoTextStyle,
+                            color = TextSecondary,
+                            textAlign = TextAlign.Center
+                        )
+
+                        Spacer(modifier = Modifier.height(20.dp))
+
+                        if (tracks.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                val playInteraction = remember { MutableInteractionSource() }
+                                val shuffleInteraction = remember { MutableInteractionSource() }
+
+                                Button(
+                                    onClick = {
+                                        haptics.tap()
+                                        viewModel.audioPlayer.setPlaylist(tracks, 0)
+                                    },
+                                    interactionSource = playInteraction,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = TextPrimary,
+                                        contentColor = BgPrimary
+                                    ),
+                                    shape = PillShape,
+                                    contentPadding = PaddingValues(horizontal = 24.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(50.dp)
+                                        .sonnetPressScale(playInteraction, scaleDown = 0.96f)
+                                        .testTag("playlist_play_button")
+                                ) {
+                                    Icon(
+                                        imageVector = SonnetIcons.PlayFilled,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Play",
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                }
+
+                                Button(
+                                    onClick = {
+                                        haptics.tap()
+                                        viewModel.audioPlayer.setPlaylist(tracks.shuffled(), 0)
+                                    },
+                                    interactionSource = shuffleInteraction,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Surface2,
+                                        contentColor = TextPrimary
+                                    ),
+                                    shape = PillShape,
+                                    contentPadding = PaddingValues(horizontal = 24.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(50.dp)
+                                        .sonnetPressScale(shuffleInteraction, scaleDown = 0.96f)
+                                        .testTag("playlist_shuffle_button")
+                                ) {
+                                    Icon(
+                                        imageVector = SonnetIcons.Shuffle,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Shuffle",
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                }
                             }
-                        )
-                        HorizontalDivider(
-                            color = BorderSubtle,
-                            modifier = Modifier.padding(horizontal = 16.dp)
-                        )
+                        }
+
+                        if (playlistId != -1L) {
+                            if (tracks.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                            }
+                            val addSongsInteraction = remember { MutableInteractionSource() }
+                            Button(
+                                onClick = {
+                                    haptics.tap()
+                                    showAddSongsSheet = true
+                                },
+                                interactionSource = addSongsInteraction,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Surface2,
+                                    contentColor = TextPrimary
+                                ),
+                                shape = PillShape,
+                                contentPadding = PaddingValues(horizontal = 24.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp)
+                                    .sonnetPressScale(addSongsInteraction, scaleDown = 0.97f)
+                                    .testTag("playlist_add_songs_button")
+                            ) {
+                                Icon(
+                                    imageVector = SonnetIcons.Plus,
+                                    contentDescription = null,
+                                    tint = TintBlue,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Add Songs",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(20.dp))
+                    }
+                }
+
+                if (tracks.isEmpty()) {
+                    item(key = "playlist_empty") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 32.dp, vertical = 40.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = "Playlist is empty",
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = TextPrimary,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Tap Add Songs to start building this playlist.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextSecondary,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                } else {
+                    itemsIndexed(tracks, key = { _, track -> track.id }) { index, track ->
+                        Column(
+                            modifier = Modifier
+                                .animateItem()
+                                .staggeredEntrance(index)
+                        ) {
+                            TrackItem(
+                                track = track,
+                                isPlaying = currentTrack?.id == track.id,
+                                isPlaybackPaused = !isPlaybackPlaying,
+                                onClick = { viewModel.audioPlayer.setPlaylist(tracks, index) },
+                                onMoreClick = { trackToAdd = track }
+                            )
+                            HorizontalDivider(
+                                color = SeparatorColor,
+                                modifier = Modifier.padding(start = 72.dp, end = 16.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -229,7 +418,7 @@ fun PlaylistDetailScreen(
     }
 
     trackToAdd?.let { track ->
-        com.example.presentation.component.AddToPlaylistDialog(
+        AddToPlaylistDialog(
             track = track,
             onDismiss = { trackToAdd = null }
         )
@@ -256,48 +445,129 @@ fun AddSongsToPlaylistSheet(
     onDismiss: () -> Unit
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var isSearchFocused by remember { mutableStateOf(false) }
+    val haptics = LocalSonnetHaptics.current
+    val reducedMotion = LocalMotionSettings.current.reducedMotion
+
     val filteredTracks = remember(allTracks, searchQuery) {
         if (searchQuery.isBlank()) {
             allTracks
         } else {
             allTracks.filter {
                 it.title.contains(searchQuery, ignoreCase = true) ||
-                        it.artist.contains(searchQuery, ignoreCase = true)
+                    it.artist.contains(searchQuery, ignoreCase = true)
             }
         }
     }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = BgSecondary
+        containerColor = Surface1,
+        shape = RoundedCornerShape(topStart = Radius5, topEnd = Radius5),
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(top = 12.dp, bottom = 6.dp)
+                    .width(36.dp)
+                    .height(5.dp)
+                    .clip(CircleShape)
+                    .background(TextTertiary.copy(alpha = 0.5f))
+            )
+        }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 32.dp)
+                .navigationBarsPadding()
+                .padding(bottom = 24.dp)
         ) {
             Text(
-                text = "Add Songs to $playlistName",
+                text = "Add to $playlistName",
                 style = MaterialTheme.typography.titleLarge,
                 color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
             )
 
-            OutlinedTextField(
+            val searchIconTint by animateColorAsState(
+                targetValue = if (isSearchFocused) TintBlue else TextSecondary,
+                animationSpec = if (reducedMotion) SonnetMotion.reducedFadeTween() else SonnetMotion.stateTween(),
+                label = "sheet_search_icon_tint"
+            )
+            val searchIconScale by animateFloatAsState(
+                targetValue = if (!reducedMotion && isSearchFocused) 1.08f else 1f,
+                animationSpec = if (reducedMotion) SonnetMotion.reducedFadeTween() else SonnetMotion.iconPopSpring(),
+                label = "sheet_search_icon_scale"
+            )
+
+            TextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Search songs or artists...") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = TextSecondary) },
+                placeholder = {
+                    Text(
+                        text = "Search songs or artists",
+                        color = TextSecondary,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = SonnetIcons.SearchOutline,
+                        contentDescription = null,
+                        tint = searchIconTint,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .graphicsLayer {
+                                scaleX = searchIconScale
+                                scaleY = searchIconScale
+                            }
+                    )
+                },
+                trailingIcon = {
+                    AnimatedVisibility(
+                        visible = searchQuery.isNotEmpty(),
+                        enter = if (reducedMotion) {
+                            fadeIn(SonnetMotion.reducedFadeTween())
+                        } else {
+                            scaleIn(SonnetMotion.iconPopSpring()) + fadeIn(SonnetMotion.stateTween())
+                        },
+                        exit = if (reducedMotion) {
+                            fadeOut(SonnetMotion.reducedFadeTween())
+                        } else {
+                            scaleOut(SonnetMotion.pressSpring()) + fadeOut(SonnetMotion.reducedFadeTween())
+                        }
+                    ) {
+                        IconButton(onClick = {
+                            haptics.tap()
+                            searchQuery = ""
+                        }) {
+                            Icon(
+                                imageVector = SonnetIcons.Close,
+                                contentDescription = "Clear search",
+                                tint = TextSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                },
                 singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                colors = OutlinedTextFieldDefaults.colors(
+                shape = PillShape,
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = GlassBg,
+                    unfocusedContainerColor = GlassBg,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
                     focusedTextColor = TextPrimary,
                     unfocusedTextColor = TextPrimary,
-                    focusedBorderColor = AccentPrimary,
-                    unfocusedBorderColor = BorderSubtle
-                )
+                    cursorColor = TintBlue
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .heightIn(min = 48.dp)
+                    .onFocusChanged { isSearchFocused = it.isFocused }
+                    .animatedFocusBorder(isFocused = isSearchFocused, shape = PillShape)
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -309,64 +579,101 @@ fun AddSongsToPlaylistSheet(
                         .height(200.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("No songs found", color = TextSecondary)
+                    Text(
+                        text = "No matching songs",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary
+                    )
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier.heightIn(max = 400.dp)
+                    modifier = Modifier.heightIn(max = 420.dp)
                 ) {
                     items(filteredTracks, key = { it.id }) { track ->
                         val isAlreadyAdded = existingTrackIds.contains(track.id)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable {
-                                    if (!isAlreadyAdded) {
-                                        onAddTrack(track.id)
-                                    }
+                                .heightIn(min = 56.dp)
+                                .sonnetClickable(
+                                    scaleDown = 0.98f,
+                                    hapticType = if (isAlreadyAdded) SonnetHapticType.NONE else SonnetHapticType.CONFIRM,
+                                    enabled = !isAlreadyAdded
+                                ) {
+                                    onAddTrack(track.id)
                                 }
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                                .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             AlbumArt(
                                 uri = track.albumArtUri,
                                 modifier = Modifier
                                     .size(44.dp)
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .clip(RoundedCornerShape(Radius2))
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = track.title,
-                                    style = MaterialTheme.typography.bodyLarge,
+                                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
                                     color = TextPrimary,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = track.artist,
-                                    style = MaterialTheme.typography.labelMedium,
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = TextSecondary,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
+                            val addBtnInteraction = remember { MutableInteractionSource() }
                             IconButton(
                                 onClick = {
                                     if (!isAlreadyAdded) {
+                                        haptics.confirm()
                                         onAddTrack(track.id)
                                     }
-                                }
+                                },
+                                interactionSource = addBtnInteraction,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .sonnetPressScale(addBtnInteraction, scaleDown = 0.88f, enabled = !isAlreadyAdded)
                             ) {
-                                if (isAlreadyAdded) {
-                                    Icon(Icons.Default.Check, contentDescription = "Added", tint = AccentPrimary)
-                                } else {
-                                    Icon(Icons.Default.Add, contentDescription = "Add", tint = TextPrimary)
+                                AnimatedContent(
+                                    targetState = isAlreadyAdded,
+                                    transitionSpec = {
+                                        if (reducedMotion) {
+                                            fadeIn(SonnetMotion.reducedFadeTween()) togetherWith
+                                                fadeOut(SonnetMotion.reducedFadeTween())
+                                        } else {
+                                            (scaleIn(SonnetMotion.iconPopSpring()) + fadeIn(SonnetMotion.stateTween())) togetherWith
+                                                (scaleOut(SonnetMotion.pressSpring()) + fadeOut(SonnetMotion.reducedFadeTween()))
+                                        }
+                                    },
+                                    label = "add_track_state_icon"
+                                ) { added ->
+                                    if (added) {
+                                        Icon(
+                                            imageVector = SonnetIcons.Check,
+                                            contentDescription = "Added",
+                                            tint = TintBlue
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = SonnetIcons.Plus,
+                                            contentDescription = "Add",
+                                            tint = TextPrimary
+                                        )
+                                    }
                                 }
                             }
                         }
                         HorizontalDivider(
-                            color = BorderSubtle,
-                            modifier = Modifier.padding(horizontal = 16.dp)
+                            color = SeparatorColor,
+                            modifier = Modifier.padding(start = 72.dp, end = 16.dp)
                         )
                     }
                 }

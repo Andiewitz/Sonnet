@@ -2,8 +2,6 @@ package com.example.presentation.component
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Album
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -21,6 +19,7 @@ import coil.request.ImageRequest
 import coil.size.Precision
 import coil.size.Scale
 import com.example.presentation.theme.BgTertiary
+import com.example.presentation.theme.SonnetIcons
 import com.example.presentation.theme.TextTertiary
 
 @Composable
@@ -34,7 +33,7 @@ fun AlbumArt(uri: String?, modifier: Modifier = Modifier) {
     ) {
         if (uri.isNullOrBlank() || isError || isLoading) {
             Icon(
-                imageVector = Icons.Default.Album,
+                imageVector = SonnetIcons.Album,
                 contentDescription = null,
                 tint = TextTertiary
             )

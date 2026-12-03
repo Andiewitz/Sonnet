@@ -1,8 +1,23 @@
 package com.example.presentation.component
 
-import androidx.compose.animation.core.*
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -13,22 +28,33 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
-import com.example.presentation.theme.BorderSubtle
+import com.example.presentation.theme.LocalMotionSettings
+import com.example.presentation.theme.Radius1
+import com.example.presentation.theme.Radius2
+import com.example.presentation.theme.Radius3
+import com.example.presentation.theme.Surface1
+import com.example.presentation.theme.Surface2
 
 val LocalShimmerAlpha = compositionLocalOf<Float?> { null }
 
 @Composable
 fun ProvideShimmer(content: @Composable () -> Unit) {
-    val infiniteTransition = rememberInfiniteTransition(label = "sharedPulse")
-    val alpha by infiniteTransition.animateFloat(
-        initialValue = 0.3f,
-        targetValue = 0.75f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "sharedPulseAlpha"
-    )
+    val reducedMotion = LocalMotionSettings.current.reducedMotion
+    val alpha = if (reducedMotion) {
+        0.65f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "sharedPulse")
+        val animatedAlpha by infiniteTransition.animateFloat(
+            initialValue = 0.45f,
+            targetValue = 0.90f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1400, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "sharedPulseAlpha"
+        )
+        animatedAlpha
+    }
     CompositionLocalProvider(LocalShimmerAlpha provides alpha) {
         content()
     }
@@ -37,47 +63,57 @@ fun ProvideShimmer(content: @Composable () -> Unit) {
 @Composable
 fun SkeletonBox(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(8.dp)
+    shape: Shape = RoundedCornerShape(Radius3)
 ) {
+    val reducedMotion = LocalMotionSettings.current.reducedMotion
     val providedAlpha = LocalShimmerAlpha.current
-    val alpha = if (providedAlpha != null) {
-        providedAlpha
-    } else {
-        val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-        val animatedAlpha by infiniteTransition.animateFloat(
-            initialValue = 0.3f,
-            targetValue = 0.75f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 800, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "pulseAlpha"
-        )
-        animatedAlpha
+    val alpha = when {
+        providedAlpha != null -> providedAlpha
+        reducedMotion -> 0.65f
+        else -> {
+            val infiniteTransition = rememberInfiniteTransition(label = "pulse")
+            val animatedAlpha by infiniteTransition.animateFloat(
+                initialValue = 0.45f,
+                targetValue = 0.90f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 1400, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "pulseAlpha"
+            )
+            animatedAlpha
+        }
     }
 
     Box(
         modifier = modifier
             .clip(shape)
-            .background(BorderSubtle.copy(alpha = alpha))
+            .background(Surface2.copy(alpha = alpha))
     )
 }
 
 @Composable
 fun PlaylistCardSkeleton() {
     Column(
-        modifier = Modifier.width(120.dp)
+        modifier = Modifier.width(156.dp)
     ) {
         SkeletonBox(
-            modifier = Modifier.size(120.dp),
-            shape = RoundedCornerShape(8.dp)
+            modifier = Modifier.size(156.dp),
+            shape = RoundedCornerShape(Radius3)
         )
         Spacer(modifier = Modifier.height(8.dp))
         SkeletonBox(
             modifier = Modifier
-                .width(80.dp)
+                .width(104.dp)
                 .height(14.dp),
-            shape = RoundedCornerShape(4.dp)
+            shape = RoundedCornerShape(Radius1)
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        SkeletonBox(
+            modifier = Modifier
+                .width(64.dp)
+                .height(12.dp),
+            shape = RoundedCornerShape(Radius1)
         )
     }
 }
@@ -86,25 +122,28 @@ fun PlaylistCardSkeleton() {
 fun RecentTrackCardSkeleton(modifier: Modifier = Modifier) {
     Row(
         modifier = modifier
-            .height(48.dp)
-            .clip(RoundedCornerShape(4.dp))
-            .background(BorderSubtle.copy(alpha = 0.15f)),
+            .height(56.dp)
+            .clip(RoundedCornerShape(Radius3))
+            .background(Surface1)
+            .padding(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         SkeletonBox(
-            modifier = Modifier.size(48.dp),
-            shape = RoundedCornerShape(0.dp)
+            modifier = Modifier.size(44.dp),
+            shape = RoundedCornerShape(Radius2)
         )
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(10.dp))
         Column(
             verticalArrangement = Arrangement.Center,
-            modifier = Modifier.fillMaxHeight().weight(1f)
+            modifier = Modifier
+                .fillMaxHeight()
+                .weight(1f)
         ) {
             SkeletonBox(
                 modifier = Modifier
-                    .width(100.dp)
+                    .width(96.dp)
                     .height(14.dp),
-                shape = RoundedCornerShape(4.dp)
+                shape = RoundedCornerShape(Radius1)
             )
         }
     }
@@ -117,21 +156,21 @@ fun RecommendedTrackCardSkeleton() {
     ) {
         SkeletonBox(
             modifier = Modifier.size(160.dp),
-            shape = RoundedCornerShape(8.dp)
+            shape = RoundedCornerShape(Radius3)
         )
         Spacer(modifier = Modifier.height(8.dp))
         SkeletonBox(
             modifier = Modifier
                 .width(120.dp)
                 .height(16.dp),
-            shape = RoundedCornerShape(4.dp)
+            shape = RoundedCornerShape(Radius1)
         )
         Spacer(modifier = Modifier.height(4.dp))
         SkeletonBox(
             modifier = Modifier
                 .width(80.dp)
                 .height(12.dp),
-            shape = RoundedCornerShape(4.dp)
+            shape = RoundedCornerShape(Radius1)
         )
     }
 }
@@ -141,15 +180,15 @@ fun TrackItemSkeleton() {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(72.dp)
+            .height(56.dp)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         SkeletonBox(
-            modifier = Modifier.size(48.dp),
-            shape = RoundedCornerShape(8.dp)
+            modifier = Modifier.size(44.dp),
+            shape = RoundedCornerShape(Radius2)
         )
-        Spacer(modifier = Modifier.width(16.dp))
+        Spacer(modifier = Modifier.width(12.dp))
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.Center
@@ -157,23 +196,23 @@ fun TrackItemSkeleton() {
             SkeletonBox(
                 modifier = Modifier
                     .width(140.dp)
-                    .height(16.dp),
-                shape = RoundedCornerShape(4.dp)
+                    .height(14.dp),
+                shape = RoundedCornerShape(Radius1)
             )
             Spacer(modifier = Modifier.height(6.dp))
             SkeletonBox(
                 modifier = Modifier
                     .width(90.dp)
-                .height(12.dp),
-                shape = RoundedCornerShape(4.dp)
+                    .height(12.dp),
+                shape = RoundedCornerShape(Radius1)
             )
         }
-        Spacer(modifier = Modifier.width(16.dp))
+        Spacer(modifier = Modifier.width(12.dp))
         SkeletonBox(
             modifier = Modifier
-                .width(40.dp)
+                .width(36.dp)
                 .height(12.dp),
-            shape = RoundedCornerShape(4.dp)
+            shape = RoundedCornerShape(Radius1)
         )
     }
 }

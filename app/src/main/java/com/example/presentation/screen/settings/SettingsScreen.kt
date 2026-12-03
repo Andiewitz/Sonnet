@@ -7,7 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,12 +31,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.outlined.VolumeUp
-import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -59,6 +53,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -66,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -83,15 +79,28 @@ import com.example.R
 import com.example.SonnetApplication
 import com.example.presentation.component.EqualizerBottomSheet
 import com.example.presentation.component.EqualizerIcon
-import com.example.presentation.theme.AccentPrimary
 import com.example.presentation.theme.BgPrimary
-import com.example.presentation.theme.BgSecondary
-import com.example.presentation.theme.BgTertiary
-import com.example.presentation.theme.BorderSubtle
-import com.example.presentation.theme.TextOnAccent
+import com.example.presentation.theme.LocalMotionSettings
+import com.example.presentation.theme.LocalSonnetHaptics
+import com.example.presentation.theme.MonoTextStyle
+import com.example.presentation.theme.PillShape
+import com.example.presentation.theme.Radius3
+import com.example.presentation.theme.Radius4
+import com.example.presentation.theme.SeparatorColor
+import com.example.presentation.theme.SonnetHapticType
+import com.example.presentation.theme.SonnetIcons
+import com.example.presentation.theme.SonnetMotion
+import com.example.presentation.theme.SupportBadge
+import com.example.presentation.theme.Surface1
+import com.example.presentation.theme.Surface2
+import com.example.presentation.theme.Surface3
 import com.example.presentation.theme.TextPrimary
 import com.example.presentation.theme.TextSecondary
 import com.example.presentation.theme.TextTertiary
+import com.example.presentation.theme.TintBlue
+import com.example.presentation.theme.TintSolid
+import com.example.presentation.theme.sonnetClickable
+import com.example.presentation.theme.sonnetPressScale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -124,6 +133,8 @@ fun SettingsScreen(navController: NavController) {
 
     val scanCompleteMsg = stringResource(R.string.settings_scan_complete)
     val scanFailedMsg = stringResource(R.string.settings_scan_failed)
+    val haptics = LocalSonnetHaptics.current
+    val reducedMotion = LocalMotionSettings.current.reducedMotion
 
     Scaffold(
         containerColor = BgPrimary,
@@ -133,7 +144,7 @@ fun SettingsScreen(navController: NavController) {
                 hostState = snackbarHostState,
                 modifier = Modifier
                     .navigationBarsPadding()
-                    .padding(bottom = 140.dp)
+                    .padding(bottom = 152.dp)
             )
         }
     ) { padding ->
@@ -148,15 +159,14 @@ fun SettingsScreen(navController: NavController) {
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = 600.dp),
-                contentPadding = PaddingValues(top = 24.dp, bottom = 148.dp)
+                contentPadding = PaddingValues(top = 24.dp, bottom = 164.dp)
             ) {
-                // Header
                 item {
                     Text(
                         text = stringResource(R.string.settings_title),
                         style = MaterialTheme.typography.displayMedium,
                         color = TextPrimary,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
                     )
                 }
 
@@ -168,7 +178,11 @@ fun SettingsScreen(navController: NavController) {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 68.dp)
-                                .clickable(role = Role.Button) { showEditNameDialog = true }
+                                .sonnetClickable(
+                                    scaleDown = 0.98f,
+                                    hapticType = SonnetHapticType.TAP,
+                                    role = Role.Button
+                                ) { showEditNameDialog = true }
                                 .padding(horizontal = 16.dp, vertical = 12.dp)
                                 .testTag("settings_profile_row"),
                             verticalAlignment = Alignment.CenterVertically
@@ -177,14 +191,13 @@ fun SettingsScreen(navController: NavController) {
                                 modifier = Modifier
                                     .size(44.dp)
                                     .clip(CircleShape)
-                                    .background(AccentPrimary.copy(alpha = 0.16f)),
+                                    .background(Surface2),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = userName.take(1).uppercase(),
                                     style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = AccentPrimary
+                                    color = TextPrimary
                                 )
                             }
 
@@ -201,13 +214,13 @@ fun SettingsScreen(navController: NavController) {
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = stringResource(R.string.settings_display_name_subtitle),
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = TextSecondary
                                 )
                             }
 
                             Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                                imageVector = SonnetIcons.ChevronRight,
                                 contentDescription = null,
                                 tint = TextTertiary,
                                 modifier = Modifier.size(20.dp)
@@ -221,23 +234,66 @@ fun SettingsScreen(navController: NavController) {
                     SettingsSectionHeader(title = stringResource(R.string.settings_section_playback))
                     SettingsGroupCard {
                         // Equalizer
-                        SettingsNavigationRow(
-                            title = stringResource(R.string.settings_equalizer_title),
-                            subtitle = stringResource(R.string.settings_equalizer_subtitle),
-                            trailingValue = if (isEqEnabled) {
-                                currentEqPreset.displayName
-                            } else {
-                                stringResource(R.string.settings_equalizer_off)
-                            },
-                            leadingIcon = {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 60.dp)
+                                .sonnetClickable(
+                                    scaleDown = 0.98f,
+                                    hapticType = SonnetHapticType.TAP,
+                                    role = Role.Button
+                                ) { showEqualizer = true }
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                .testTag("settings_equalizer_row"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier.size(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 EqualizerIcon(
-                                    tint = if (isEqEnabled) AccentPrimary else TextSecondary,
+                                    tint = TextPrimary,
                                     size = 20.dp
                                 )
-                            },
-                            onClick = { showEqualizer = true },
-                            modifier = Modifier.testTag("settings_equalizer_row")
-                        )
+                            }
+
+                            Spacer(modifier = Modifier.width(14.dp))
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.settings_equalizer_title),
+                                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    color = TextPrimary
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = stringResource(R.string.settings_equalizer_subtitle),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = TextSecondary
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.width(8.dp))
+
+                            if (isEqEnabled) {
+                                SupportBadge(label = currentEqPreset.displayName.uppercase())
+                            } else {
+                                Text(
+                                    text = stringResource(R.string.settings_equalizer_off),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = TextSecondary
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.width(6.dp))
+
+                            Icon(
+                                imageVector = SonnetIcons.ChevronRight,
+                                contentDescription = null,
+                                tint = TextTertiary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
 
                         SettingsInsetDivider()
 
@@ -245,10 +301,13 @@ fun SettingsScreen(navController: NavController) {
                         var localFadeDuration by remember(crossfadeDurationSeconds) {
                             mutableFloatStateOf(crossfadeDurationSeconds.toFloat())
                         }
+                        var lastHapticSec by remember(crossfadeDurationSeconds) {
+                            mutableIntStateOf(crossfadeDurationSeconds)
+                        }
 
                         Column(modifier = Modifier.fillMaxWidth()) {
                             SettingsSwitchRow(
-                                icon = Icons.Outlined.GraphicEq,
+                                icon = SonnetIcons.Crossfade,
                                 title = stringResource(R.string.settings_crossfade_title),
                                 subtitle = stringResource(R.string.settings_crossfade_subtitle),
                                 checked = isCrossfadeEnabled,
@@ -263,8 +322,16 @@ fun SettingsScreen(navController: NavController) {
 
                             AnimatedVisibility(
                                 visible = isCrossfadeEnabled,
-                                enter = fadeIn() + expandVertically(),
-                                exit = fadeOut() + shrinkVertically()
+                                enter = if (reducedMotion) {
+                                    fadeIn(SonnetMotion.reducedFadeTween())
+                                } else {
+                                    fadeIn(SonnetMotion.stateTween()) + expandVertically(SonnetMotion.flexSpring())
+                                },
+                                exit = if (reducedMotion) {
+                                    fadeOut(SonnetMotion.reducedFadeTween())
+                                } else {
+                                    fadeOut(SonnetMotion.stateTween()) + shrinkVertically(SonnetMotion.stateTween())
+                                }
                             ) {
                                 Column(
                                     modifier = Modifier
@@ -278,13 +345,13 @@ fun SettingsScreen(navController: NavController) {
                                     ) {
                                         Text(
                                             text = stringResource(R.string.settings_crossfade_duration),
-                                            style = MaterialTheme.typography.bodyMedium,
+                                            style = MaterialTheme.typography.bodySmall,
                                             color = TextSecondary
                                         )
                                         Text(
                                             text = "${localFadeDuration.roundToInt()}s",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = AccentPrimary
+                                            style = MonoTextStyle,
+                                            color = TintBlue
                                         )
                                     }
 
@@ -295,6 +362,10 @@ fun SettingsScreen(navController: NavController) {
                                         onValueChange = { newValue ->
                                             localFadeDuration = newValue
                                             val rounded = newValue.roundToInt().coerceIn(1, 12)
+                                            if (rounded != lastHapticSec) {
+                                                lastHapticSec = rounded
+                                                haptics.tick()
+                                            }
                                             appContainer.audioPlayer.setCrossfadeDurationSeconds(rounded)
                                         },
                                         onValueChangeFinished = {
@@ -307,10 +378,10 @@ fun SettingsScreen(navController: NavController) {
                                         valueRange = 1f..12f,
                                         steps = 10,
                                         colors = SliderDefaults.colors(
-                                            thumbColor = AccentPrimary,
-                                            activeTrackColor = AccentPrimary,
-                                            inactiveTrackColor = BorderSubtle,
-                                            activeTickColor = TextOnAccent.copy(alpha = 0.4f),
+                                            thumbColor = TextPrimary,
+                                            activeTrackColor = TintBlue,
+                                            inactiveTrackColor = Surface3,
+                                            activeTickColor = Color.White.copy(alpha = 0.45f),
                                             inactiveTickColor = TextTertiary.copy(alpha = 0.5f)
                                         ),
                                         modifier = Modifier
@@ -324,12 +395,12 @@ fun SettingsScreen(navController: NavController) {
                                     ) {
                                         Text(
                                             text = "1s",
-                                            style = MaterialTheme.typography.labelSmall,
+                                            style = MonoTextStyle,
                                             color = TextTertiary
                                         )
                                         Text(
                                             text = "12s",
-                                            style = MaterialTheme.typography.labelSmall,
+                                            style = MonoTextStyle,
                                             color = TextTertiary
                                         )
                                     }
@@ -341,7 +412,7 @@ fun SettingsScreen(navController: NavController) {
 
                         // Normalize Volume
                         SettingsSwitchRow(
-                            icon = Icons.AutoMirrored.Outlined.VolumeUp,
+                            icon = SonnetIcons.VolumeUp,
                             title = stringResource(R.string.settings_normalize_title),
                             subtitle = stringResource(R.string.settings_normalize_subtitle),
                             checked = isNormalizeVolume,
@@ -364,7 +435,12 @@ fun SettingsScreen(navController: NavController) {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 60.dp)
-                                .clickable(enabled = !isScanningMedia, role = Role.Button) {
+                                .sonnetClickable(
+                                    scaleDown = 0.98f,
+                                    hapticType = SonnetHapticType.TAP,
+                                    enabled = !isScanningMedia,
+                                    role = Role.Button
+                                ) {
                                     coroutineScope.launch {
                                         isScanningMedia = true
                                         try {
@@ -390,9 +466,9 @@ fun SettingsScreen(navController: NavController) {
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Refresh,
+                                    imageVector = SonnetIcons.Refresh,
                                     contentDescription = null,
-                                    tint = TextSecondary,
+                                    tint = TextPrimary,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
@@ -402,7 +478,7 @@ fun SettingsScreen(navController: NavController) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = stringResource(R.string.settings_scan_title),
-                                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
                                     color = TextPrimary
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
@@ -412,7 +488,7 @@ fun SettingsScreen(navController: NavController) {
                                     } else {
                                         stringResource(R.string.settings_scan_subtitle)
                                     },
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = TextSecondary
                                 )
                             }
@@ -423,11 +499,11 @@ fun SettingsScreen(navController: NavController) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(20.dp),
                                     strokeWidth = 2.dp,
-                                    color = AccentPrimary
+                                    color = TintBlue
                                 )
                             } else {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                                    imageVector = SonnetIcons.ChevronRight,
                                     contentDescription = null,
                                     tint = TextTertiary,
                                     modifier = Modifier.size(20.dp)
@@ -453,7 +529,7 @@ fun SettingsScreen(navController: NavController) {
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Info,
+                                    imageVector = SonnetIcons.Info,
                                     contentDescription = null,
                                     tint = TextSecondary,
                                     modifier = Modifier.size(22.dp)
@@ -465,20 +541,20 @@ fun SettingsScreen(navController: NavController) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = stringResource(R.string.settings_about_app_title),
-                                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
                                     color = TextPrimary
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = stringResource(R.string.settings_about_app_subtitle),
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = TextSecondary
                                 )
                             }
 
                             Text(
                                 text = "v${BuildConfig.VERSION_NAME}",
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MonoTextStyle,
                                 color = TextSecondary
                             )
                         }
@@ -513,9 +589,9 @@ fun SettingsScreen(navController: NavController) {
 private fun SettingsSectionHeader(title: String) {
     Text(
         text = title,
-        style = MaterialTheme.typography.labelLarge,
+        style = MaterialTheme.typography.labelMedium,
         color = TextSecondary,
-        modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 8.dp)
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 8.dp)
     )
 }
 
@@ -524,12 +600,12 @@ private fun SettingsGroupCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = BgSecondary,
-        border = BorderStroke(1.dp, BorderSubtle.copy(alpha = 0.7f)),
+        shape = RoundedCornerShape(Radius4),
+        color = Surface1,
+        border = BorderStroke(1.dp, SeparatorColor),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp)
+            .padding(horizontal = 16.dp)
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -541,71 +617,10 @@ private fun SettingsGroupCard(
 @Composable
 private fun SettingsInsetDivider() {
     HorizontalDivider(
-        color = BorderSubtle.copy(alpha = 0.5f),
+        color = SeparatorColor,
         thickness = 1.dp,
         modifier = Modifier.padding(start = 54.dp, end = 16.dp)
     )
-}
-
-@Composable
-private fun SettingsNavigationRow(
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    trailingValue: String? = null,
-    leadingIcon: @Composable () -> Unit
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 60.dp)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier.size(24.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            leadingIcon()
-        }
-
-        Spacer(modifier = Modifier.width(14.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                color = TextPrimary
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary
-            )
-        }
-
-        if (trailingValue != null) {
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = trailingValue,
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-        }
-
-        Icon(
-            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-            contentDescription = null,
-            tint = TextTertiary,
-            modifier = Modifier.size(20.dp)
-        )
-    }
 }
 
 @Composable
@@ -617,11 +632,20 @@ private fun SettingsSwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptics = LocalSonnetHaptics.current
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 60.dp)
-            .clickable(role = Role.Switch) { onCheckedChange(!checked) }
+            .sonnetClickable(
+                scaleDown = 0.98f,
+                hapticType = SonnetHapticType.NONE,
+                role = Role.Switch
+            ) {
+                val next = !checked
+                haptics.toggle(next)
+                onCheckedChange(next)
+            }
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -632,7 +656,7 @@ private fun SettingsSwitchRow(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (checked) AccentPrimary else TextSecondary,
+                tint = TextPrimary,
                 modifier = Modifier.size(22.dp)
             )
         }
@@ -642,13 +666,13 @@ private fun SettingsSwitchRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
                 color = TextPrimary
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.labelMedium,
                 color = TextSecondary
             )
         }
@@ -657,13 +681,16 @@ private fun SettingsSwitchRow(
 
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = { next ->
+                haptics.toggle(next)
+                onCheckedChange(next)
+            },
             colors = SwitchDefaults.colors(
-                checkedThumbColor = TextOnAccent,
-                checkedTrackColor = AccentPrimary,
+                checkedThumbColor = Color.White,
+                checkedTrackColor = TintBlue,
                 uncheckedThumbColor = TextSecondary,
-                uncheckedTrackColor = BgTertiary,
-                uncheckedBorderColor = BorderSubtle
+                uncheckedTrackColor = Surface2,
+                uncheckedBorderColor = SeparatorColor
             )
         )
     }
@@ -677,11 +704,12 @@ private fun EditDisplayNameDialog(
 ) {
     var nameInput by remember(currentName) { mutableStateOf(currentName) }
     val trimmed = nameInput.trim()
+    val haptics = LocalSonnetHaptics.current
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = BgSecondary,
-        shape = RoundedCornerShape(20.dp),
+        containerColor = Surface1,
+        shape = RoundedCornerShape(Radius4),
         title = {
             Text(
                 text = stringResource(R.string.settings_edit_name_title),
@@ -707,43 +735,49 @@ private fun EditDisplayNameDialog(
                 keyboardActions = KeyboardActions(
                     onDone = {
                         if (trimmed.isNotEmpty()) {
+                            haptics.confirm()
                             onSave(trimmed)
                         }
                     }
                 ),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = AccentPrimary,
-                    unfocusedBorderColor = BorderSubtle,
-                    focusedLabelColor = AccentPrimary,
+                    focusedBorderColor = TintBlue,
+                    unfocusedBorderColor = SeparatorColor,
+                    focusedLabelColor = TintBlue,
                     unfocusedLabelColor = TextSecondary,
                     focusedTextColor = TextPrimary,
                     unfocusedTextColor = TextPrimary,
-                    cursorColor = AccentPrimary,
-                    focusedContainerColor = BgTertiary,
-                    unfocusedContainerColor = BgTertiary
+                    cursorColor = TintBlue,
+                    focusedContainerColor = Surface2,
+                    unfocusedContainerColor = Surface2
                 ),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(Radius3),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("settings_name_input")
             )
         },
         confirmButton = {
+            val saveInteraction = remember { MutableInteractionSource() }
             Button(
                 onClick = {
                     if (trimmed.isNotEmpty()) {
+                        haptics.confirm()
                         onSave(trimmed)
                     }
                 },
+                interactionSource = saveInteraction,
                 enabled = trimmed.isNotEmpty(),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = AccentPrimary,
-                    contentColor = TextOnAccent,
-                    disabledContainerColor = BgTertiary,
+                    containerColor = TintSolid,
+                    contentColor = Color.White,
+                    disabledContainerColor = Surface2,
                     disabledContentColor = TextTertiary
                 ),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.testTag("settings_name_save_button")
+                shape = PillShape,
+                modifier = Modifier
+                    .sonnetPressScale(saveInteraction, scaleDown = 0.95f, enabled = trimmed.isNotEmpty())
+                    .testTag("settings_name_save_button")
             ) {
                 Text(
                     text = stringResource(R.string.settings_save),
@@ -752,13 +786,20 @@ private fun EditDisplayNameDialog(
             }
         },
         dismissButton = {
+            val cancelInteraction = remember { MutableInteractionSource() }
             TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.testTag("settings_name_cancel_button")
+                onClick = {
+                    haptics.tap()
+                    onDismiss()
+                },
+                interactionSource = cancelInteraction,
+                modifier = Modifier
+                    .sonnetPressScale(cancelInteraction, scaleDown = 0.95f)
+                    .testTag("settings_name_cancel_button")
             ) {
                 Text(
                     text = stringResource(R.string.settings_cancel),
-                    color = TextSecondary
+                    color = TintBlue
                 )
             }
         }

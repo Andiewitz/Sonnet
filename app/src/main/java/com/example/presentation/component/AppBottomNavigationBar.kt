@@ -1,27 +1,28 @@
 package com.example.presentation.component
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.LibraryMusic
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -32,21 +33,46 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.currentBackStackEntryAsState
-import com.example.presentation.theme.*
+import com.example.presentation.theme.LiquidGlassSurface
+import com.example.presentation.theme.LocalMotionSettings
+import com.example.presentation.theme.LocalSonnetHaptics
+import com.example.presentation.theme.PillShape
+import com.example.presentation.theme.SonnetIcons
+import com.example.presentation.theme.SonnetMotion
+import com.example.presentation.theme.TextPrimary
+import com.example.presentation.theme.TextSecondary
+import com.example.presentation.theme.TintBlue
+import com.example.presentation.theme.sonnetPressScale
 
+/**
+ * Floating Liquid Glass bottom navigation per Sections 5.4 & 10:
+ * - Main 64dp glass capsule with a gliding highlight pill across Home, Library, and Settings
+ * - Detached 64dp circular glass Search button on the trailing side
+ * - Crisp press compression and tactile tap haptics on every tab
+ */
 @Composable
-fun AppBottomNavigationBar(navController: NavController) {
-    val navBackStackEntry = navController.currentBackStackEntryAsState()
-    val currentDestination = navBackStackEntry.value?.destination
+fun AppBottomNavigationBar(
+    navController: NavController,
+    modifier: Modifier = Modifier
+) {
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = navBackStackEntry?.destination?.route
+    val haptics = LocalSonnetHaptics.current
+    val reducedMotion = LocalMotionSettings.current.reducedMotion
 
     fun navigateToTab(route: String) {
+        haptics.tap()
         navController.navigate(route) {
             popUpTo(navController.graph.findStartDestination().id) {
                 saveState = true
@@ -56,146 +82,209 @@ fun AppBottomNavigationBar(navController: NavController) {
         }
     }
 
-    Column(
-        modifier = Modifier
+    val selectedTabIndex = when (currentRoute) {
+        "home" -> 0
+        "library" -> 1
+        "settings" -> 2
+        else -> -1
+    }
+
+    Row(
+        modifier = modifier
             .fillMaxWidth()
-            .background(BgSecondary)
             .navigationBarsPadding()
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        HorizontalDivider(color = BorderSubtle, thickness = 1.dp)
-        Row(
+        LiquidGlassSurface(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(68.dp)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceAround
+                .weight(1f)
+                .height(64.dp),
+            shape = PillShape,
+            elevation = 12.dp
         ) {
-            val isHomeSelected = currentDestination?.route == "home"
-            NavItem(
-                modifier = Modifier.weight(1f),
-                selected = isHomeSelected,
-                onClick = { navigateToTab("home") },
-                selectedIcon = Icons.Filled.Home,
-                unselectedIcon = Icons.Outlined.Home,
-                label = "Home"
-            )
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
+            ) {
+                val slotWidth = maxWidth / 3f
+                val targetOffset = if (selectedTabIndex >= 0) slotWidth * selectedTabIndex else 0.dp
+                val pillOffsetX by animateDpAsState(
+                    targetValue = targetOffset,
+                    animationSpec = if (reducedMotion) SonnetMotion.reducedFadeTween() else SonnetMotion.flexSpring(),
+                    label = "tab_pill_offset"
+                )
+                val pillAlpha by animateFloatAsState(
+                    targetValue = if (selectedTabIndex >= 0) 1f else 0f,
+                    animationSpec = if (reducedMotion) SonnetMotion.reducedFadeTween() else SonnetMotion.stateTween(),
+                    label = "tab_pill_alpha"
+                )
 
-            val isSearchSelected = currentDestination?.route == "search"
-            NavItem(
-                modifier = Modifier.weight(1f),
-                selected = isSearchSelected,
-                onClick = { navigateToTab("search") },
-                selectedIcon = Icons.Filled.Search,
-                unselectedIcon = Icons.Outlined.Search,
-                label = "Search"
-            )
+                if (pillAlpha > 0.01f) {
+                    Box(
+                        modifier = Modifier
+                            .offset(x = pillOffsetX)
+                            .width(slotWidth)
+                            .fillMaxHeight()
+                            .graphicsLayer { alpha = pillAlpha }
+                            .clip(PillShape)
+                            .background(Color.White.copy(alpha = 0.09f))
+                    )
+                }
 
-            val isLibrarySelected = currentDestination?.route == "library"
-            NavItem(
-                modifier = Modifier.weight(1f),
-                selected = isLibrarySelected,
-                onClick = { navigateToTab("library") },
-                selectedIcon = Icons.Filled.LibraryMusic,
-                unselectedIcon = Icons.Outlined.LibraryMusic,
-                label = "Library"
-            )
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    GlassNavItem(
+                        selected = currentRoute == "home",
+                        onClick = { navigateToTab("home") },
+                        selectedIcon = SonnetIcons.HomeFilled,
+                        unselectedIcon = SonnetIcons.HomeOutline,
+                        label = "Home",
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("nav_home_tab")
+                    )
 
-            val isSettingsSelected = currentDestination?.route == "settings"
-            NavItem(
-                modifier = Modifier.weight(1f),
-                selected = isSettingsSelected,
-                onClick = { navigateToTab("settings") },
-                selectedIcon = Icons.Filled.Settings,
-                unselectedIcon = Icons.Outlined.Settings,
-                label = "Settings"
-            )
+                    GlassNavItem(
+                        selected = currentRoute == "library",
+                        onClick = { navigateToTab("library") },
+                        selectedIcon = SonnetIcons.LibraryFilled,
+                        unselectedIcon = SonnetIcons.LibraryOutline,
+                        label = "Library",
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("nav_library_tab")
+                    )
+
+                    GlassNavItem(
+                        selected = currentRoute == "settings",
+                        onClick = { navigateToTab("settings") },
+                        selectedIcon = SonnetIcons.SettingsFilled,
+                        unselectedIcon = SonnetIcons.SettingsOutline,
+                        label = "Settings",
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("nav_settings_tab")
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.width(10.dp))
+
+        val isSearchSelected = currentRoute == "search"
+        val searchInteractionSource = remember { MutableInteractionSource() }
+        val searchIconColor by animateColorAsState(
+            targetValue = if (isSearchSelected) TintBlue else TextPrimary,
+            animationSpec = if (reducedMotion) SonnetMotion.reducedFadeTween() else SonnetMotion.stateTween(),
+            label = "search_btn_color"
+        )
+        val searchBgColor by animateColorAsState(
+            targetValue = if (isSearchSelected) Color.White.copy(alpha = 0.11f) else Color.Transparent,
+            animationSpec = if (reducedMotion) SonnetMotion.reducedFadeTween() else SonnetMotion.stateTween(),
+            label = "search_btn_bg"
+        )
+        val searchIconScale by animateFloatAsState(
+            targetValue = if (!reducedMotion && isSearchSelected) 1.08f else 1f,
+            animationSpec = if (reducedMotion) SonnetMotion.reducedFadeTween() else SonnetMotion.iconPopSpring(),
+            label = "search_icon_scale"
+        )
+
+        LiquidGlassSurface(
+            modifier = Modifier
+                .size(64.dp)
+                .sonnetPressScale(interactionSource = searchInteractionSource, scaleDown = 0.92f)
+                .testTag("nav_search_button"),
+            shape = CircleShape,
+            elevation = 12.dp
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape)
+                    .background(searchBgColor)
+                    .clickable(
+                        interactionSource = searchInteractionSource,
+                        indication = ripple(bounded = true),
+                        role = Role.Tab,
+                        onClick = { navigateToTab("search") }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (isSearchSelected) SonnetIcons.SearchFilled else SonnetIcons.SearchOutline,
+                    contentDescription = "Search",
+                    tint = searchIconColor,
+                    modifier = Modifier
+                        .size(24.dp)
+                        .graphicsLayer {
+                            scaleX = searchIconScale
+                            scaleY = searchIconScale
+                        }
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun NavItem(
-    modifier: Modifier = Modifier,
+private fun GlassNavItem(
     selected: Boolean,
     onClick: () -> Unit,
     selectedIcon: ImageVector,
     unselectedIcon: ImageVector,
-    label: String
+    label: String,
+    modifier: Modifier = Modifier
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val reducedMotion = LocalMotionSettings.current.reducedMotion
 
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) TintBlue else TextSecondary,
+        animationSpec = if (reducedMotion) SonnetMotion.reducedFadeTween() else SonnetMotion.stateTween(),
+        label = "nav_content_color"
+    )
     val iconScale by animateFloatAsState(
-        targetValue = if (selected) 1.15f else 1.0f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
-        label = "nav_item_scale"
-    )
-
-    val pillWidth by animateDpAsState(
-        targetValue = if (selected) 48.dp else 0.dp,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMedium),
-        label = "nav_pill_width"
-    )
-
-    val pillColor by animateColorAsState(
-        targetValue = if (selected) AccentPrimary.copy(alpha = 0.18f) else androidx.compose.ui.graphics.Color.Transparent,
-        animationSpec = tween(200),
-        label = "nav_pill_color"
-    )
-
-    val labelColor by animateColorAsState(
-        targetValue = if (selected) AccentPrimary else TextSecondary,
-        animationSpec = tween(200),
-        label = "nav_label_color"
-    )
-
-    val iconColor by animateColorAsState(
-        targetValue = if (selected) AccentPrimary else TextTertiary,
-        animationSpec = tween(200),
-        label = "nav_icon_color"
+        targetValue = if (!reducedMotion && selected) 1.08f else 1f,
+        animationSpec = if (reducedMotion) SonnetMotion.reducedFadeTween() else SonnetMotion.iconPopSpring(),
+        label = "nav_icon_scale"
     )
 
     Column(
         modifier = modifier
             .fillMaxHeight()
-            .clip(RoundedCornerShape(16.dp))
+            .sonnetPressScale(interactionSource = interactionSource, scaleDown = 0.94f)
+            .clip(PillShape)
             .clickable(
                 interactionSource = interactionSource,
-                indication = ripple(bounded = true, radius = 32.dp),
+                indication = ripple(bounded = true),
+                role = Role.Tab,
                 onClick = onClick
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        // Icon with animated pill highlight backing
-        Box(
+        Icon(
+            imageVector = if (selected) selectedIcon else unselectedIcon,
+            contentDescription = label,
+            tint = contentColor,
             modifier = Modifier
-                .height(32.dp)
-                .width(if (pillWidth > 0.dp) pillWidth else 32.dp)
-                .clip(CircleShape)
-                .background(pillColor),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = if (selected) selectedIcon else unselectedIcon,
-                contentDescription = label,
-                tint = iconColor,
-                modifier = Modifier
-                    .size(24.dp)
-                    .graphicsLayer(scaleX = iconScale, scaleY = iconScale)
-            )
-        }
-
-        Spacer(modifier = Modifier.height(4.dp))
-
+                .size(24.dp)
+                .graphicsLayer(scaleX = iconScale, scaleY = iconScale)
+        )
+        Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontFamily = subheaderFontFamily,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
             ),
-            color = labelColor
+            color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
-

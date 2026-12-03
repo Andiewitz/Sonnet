@@ -2,32 +2,58 @@ package com.example.presentation.theme
 
 import androidx.compose.ui.graphics.Color
 
-val BgPrimary = Color(0xFF0A0A0A) // base
-val BgSecondary = Color(0xFF111111) // surface
-val BgTertiary = Color(0xFF1A1A1A) // elevated
-val SurfaceElevated = Color(0xFF1A1A1A) // elevated
-val BorderSubtle = Color(0xFF2A2A2A) // border
-val BorderStrong = Color(0xFF2A2A2A) // border
+// Neutral Monochrome Ramp (Dark Theme)
+val BgPrimary = Color(0xFF000000)         // --bg
+val Surface1 = Color(0xFF1C1C1E)          // --surface-1 (cards, rows, grouped lists)
+val Surface2 = Color(0xFF2C2C2E)          // --surface-2 (elevated inputs, secondary buttons, menus)
+val Surface3 = Color(0xFF3A3A3C)          // --surface-3 (pressed / hover on surface-2)
+val SeparatorColor = Color(0x1FFFFFFF)    // --separator rgba(255,255,255,0.12)
 
-val AccentPrimary = Color(0xFFD2F843) // vibrant lime primary
-val AccentHover = Color(0xFFBEEA2D) // lime hover
-val AccentMuted = Color(0xFF2E3A0E) // dark muted lime tint
+// Text Hierarchy
+val TextPrimary = Color(0xFFFFFFFF)       // --text-1
+val TextSecondary = Color(0xFF9A9AA0)     // --text-2
+val TextTertiary = Color(0xFF6E6E73)      // --text-3 (disabled / decorative)
 
-val TextPrimary = Color(0xFFFFFFFF) // text-hi
-val TextSecondary = Color(0xFF888888) // text-lo
-val TextTertiary = Color(0xFF666666)
-val TextOnAccent = Color(0xFF0A0A0A) // high contrast on lime
+// Interactive Tint (System Blue)
+val TintBlue = Color(0xFF0A84FF)          // --tint (dark mode active tab, links, artist names, toggles)
+val TintSolid = Color(0xFF0071E3)         // --tint-solid (filled backgrounds with white label)
+val OnTintSolid = Color(0xFFFFFFFF)       // --on-tint-solid
 
-val Success = Color(0xFF5FA374)
-val Warning = Color(0xFFD4A14A)
-val ErrorColor = Color(0xFFC75450)
+// Lime Support Color Scale (Strictly support roles: live EQ, quality badges, unread dot, 1 promo max)
+val Lime100 = Color(0xFFEAFFA3)
+val Lime400 = Color(0xFFBDF420)           // --support & --support-text (dark)
+val Lime500 = Color(0xFFA5DB10)           // pressed state of lime-400 fill
+val Lime700 = Color(0xFF628A00)
+val Lime800 = Color(0xFF496800)
+val Lime900 = Color(0xFF324800)
+val Lime950 = Color(0xFF1B2800)           // --support-bg (dark badge fill)
 
-val TileAmber = Color(0xFFC9824A)
-val TileGarnet = Color(0xFFA8324A)
-val TilePlum = Color(0xFF7A4A7E)
-val TileTeal = Color(0xFF3D8A82)
-val TileDustyRose = Color(0xFFC16B7E)
-val TileIndigo = Color(0xFF5B5A9C)
-val TileOlive = Color(0xFF7C8450)
-val TileSienna = Color(0xFFB85C3E)
+val SupportColor = Lime400
+val SupportText = Lime400
+val SupportBg = Lime950
+val OnSupportBg = Lime400
 
+// Status Colors (Separate from Lime)
+val DangerColor = Color(0xFFFF453A)       // --danger
+val SuccessColor = Color(0xFF30D158)      // --success
+val WarningColor = Color(0xFFFF9F0A)      // --warning
+
+// Liquid Glass Tokens (Dark)
+val GlassBg = Color(0xB82C2C2E)           // rgba(44,44,46,0.72)
+val GlassBorder = Color(0x24FFFFFF)       // rgba(255,255,255,0.14)
+val GlassShadow = Color(0x66000000)       // rgba(0,0,0,0.40)
+val ArtShadow = Color(0x73000000)         // rgba(0,0,0,0.45)
+
+// Compatibility Aliases (mapped cleanly to the new monochrome + blue/lime system)
+val BgSecondary = Surface1
+val BgTertiary = Surface2
+val SurfaceElevated = Surface1
+val BorderSubtle = SeparatorColor
+val BorderStrong = Surface3
+val AccentPrimary = TintBlue
+val AccentHover = TintSolid
+val AccentMuted = Color(0x260A84FF)
+val TextOnAccent = Color.White
+val Success = SuccessColor
+val Warning = WarningColor
+val ErrorColor = DangerColor

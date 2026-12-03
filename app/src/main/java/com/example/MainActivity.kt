@@ -46,6 +46,7 @@ import com.example.presentation.screen.search.SearchScreen
 import com.example.presentation.screen.settings.SettingsScreen
 import com.example.presentation.theme.AppTheme
 import com.example.presentation.theme.BgPrimary
+import com.example.presentation.theme.SonnetMotion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -128,25 +129,73 @@ class MainActivity : ComponentActivity() {
                     isNowPlayingOpen = false
                 }
 
-                val SnappyDecelerateEasing = remember { CubicBezierEasing(0.0f, 0.0f, 0.2f, 1.0f) }
+                val SnappyDecelerateEasing = SonnetMotion.StandardEasing
                 val SnappyAccelerateEasing = remember { CubicBezierEasing(0.4f, 0.0f, 1.0f, 1.0f) }
+                val reducedMotion = com.example.presentation.theme.LocalMotionSettings.current.reducedMotion
+                val haptics = com.example.presentation.theme.LocalSonnetHaptics.current
 
-                val backgroundScale by animateFloatAsState(
+                var nowPlayingDragOffsetY by remember { mutableFloatStateOf(0f) }
+                var isDraggingNowPlaying by remember { mutableStateOf(false) }
+                var hasCrossedDismissThreshold by remember { mutableStateOf(false) }
+
+                LaunchedEffect(isNowPlayingOpen) {
+                    if (!isNowPlayingOpen) {
+                        nowPlayingDragOffsetY = 0f
+                        isDraggingNowPlaying = false
+                        hasCrossedDismissThreshold = false
+                    }
+                }
+
+                val density = androidx.compose.ui.platform.LocalDensity.current
+                val dismissThresholdPx = with(density) { 140.dp.toPx() }
+                val maxDragRangePx = with(density) { 520.dp.toPx() }
+
+                val effectiveDragOffsetY by animateFloatAsState(
+                    targetValue = if (isDraggingNowPlaying) nowPlayingDragOffsetY else 0f,
+                    animationSpec = if (isDraggingNowPlaying) {
+                        androidx.compose.animation.core.snap()
+                    } else {
+                        SonnetMotion.flexSpring()
+                    },
+                    label = "now_playing_drag_y"
+                )
+                val dragProgress = if (isNowPlayingOpen) {
+                    (effectiveDragOffsetY / maxDragRangePx).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+
+                val baseBackgroundScale by animateFloatAsState(
                     targetValue = if (isNowPlayingOpen) 0.96f else 1.0f,
-                    animationSpec = tween(
-                        durationMillis = if (isNowPlayingOpen) 250 else 220,
-                        easing = if (isNowPlayingOpen) SnappyDecelerateEasing else SnappyAccelerateEasing
-                    ),
+                    animationSpec = if (reducedMotion) {
+                        SonnetMotion.reducedFadeTween()
+                    } else {
+                        tween(
+                            durationMillis = if (isNowPlayingOpen) 250 else 220,
+                            easing = if (isNowPlayingOpen) SnappyDecelerateEasing else SnappyAccelerateEasing
+                        )
+                    },
                     label = "background_scale"
                 )
-                val scrimAlpha by animateFloatAsState(
+                val backgroundScale = if (reducedMotion) {
+                    1.0f
+                } else {
+                    androidx.compose.ui.util.lerp(baseBackgroundScale, 1.0f, dragProgress)
+                }
+
+                val baseScrimAlpha by animateFloatAsState(
                     targetValue = if (isNowPlayingOpen) 0.45f else 0.0f,
-                    animationSpec = tween(
-                        durationMillis = if (isNowPlayingOpen) 250 else 220,
-                        easing = if (isNowPlayingOpen) SnappyDecelerateEasing else SnappyAccelerateEasing
-                    ),
+                    animationSpec = if (reducedMotion) {
+                        SonnetMotion.reducedFadeTween()
+                    } else {
+                        tween(
+                            durationMillis = if (isNowPlayingOpen) 250 else 220,
+                            easing = if (isNowPlayingOpen) SnappyDecelerateEasing else SnappyAccelerateEasing
+                        )
+                    },
                     label = "scrim_alpha"
                 )
+                val scrimAlpha = androidx.compose.ui.util.lerp(baseScrimAlpha, 0f, dragProgress)
 
                 Box(
                     modifier = Modifier
@@ -166,71 +215,87 @@ class MainActivity : ComponentActivity() {
                         navController = navController,
                         startDestination = "home",
                         enterTransition = {
-                            val targetRoute = targetState.destination.route ?: ""
-                            val initialRoute = initialState.destination.route ?: ""
-                            val isTabSwitch = (initialRoute in listOf("home", "library", "search", "settings")) &&
-                                    (targetRoute in listOf("home", "library", "search", "settings"))
-
-                            if (isTabSwitch) {
-                                fadeIn(animationSpec = tween(220, easing = LinearOutSlowInEasing)) +
-                                        scaleIn(initialScale = 0.98f, animationSpec = tween(220, easing = LinearOutSlowInEasing))
+                            if (reducedMotion) {
+                                fadeIn(animationSpec = SonnetMotion.reducedFadeTween())
                             } else {
-                                fadeIn(animationSpec = tween(220)) +
-                                        slideInHorizontally(
-                                            initialOffsetX = { (it * 0.25f).toInt() },
-                                            animationSpec = tween(260, easing = SnappyDecelerateEasing)
-                                        )
+                                val targetRoute = targetState.destination.route ?: ""
+                                val initialRoute = initialState.destination.route ?: ""
+                                val isTabSwitch = (initialRoute in listOf("home", "library", "search", "settings")) &&
+                                        (targetRoute in listOf("home", "library", "search", "settings"))
+
+                                if (isTabSwitch) {
+                                    fadeIn(animationSpec = tween(220, easing = LinearOutSlowInEasing)) +
+                                            scaleIn(initialScale = 0.98f, animationSpec = tween(220, easing = LinearOutSlowInEasing))
+                                } else {
+                                    fadeIn(animationSpec = tween(220)) +
+                                            slideInHorizontally(
+                                                initialOffsetX = { (it * 0.25f).toInt() },
+                                                animationSpec = tween(260, easing = SnappyDecelerateEasing)
+                                            )
+                                }
                             }
                         },
                         exitTransition = {
-                            val targetRoute = targetState.destination.route ?: ""
-                            val initialRoute = initialState.destination.route ?: ""
-                            val isTabSwitch = (initialRoute in listOf("home", "library", "search", "settings")) &&
-                                     (targetRoute in listOf("home", "library", "search", "settings"))
-
-                            if (isTabSwitch) {
-                                fadeOut(animationSpec = tween(160, easing = FastOutLinearInEasing)) +
-                                        scaleOut(targetScale = 0.98f, animationSpec = tween(160, easing = FastOutLinearInEasing))
+                            if (reducedMotion) {
+                                fadeOut(animationSpec = SonnetMotion.reducedFadeTween())
                             } else {
-                                fadeOut(animationSpec = tween(180)) +
-                                        slideOutHorizontally(
-                                            targetOffsetX = { -(it * 0.15f).toInt() },
-                                            animationSpec = tween(260, easing = SnappyDecelerateEasing)
-                                        )
+                                val targetRoute = targetState.destination.route ?: ""
+                                val initialRoute = initialState.destination.route ?: ""
+                                val isTabSwitch = (initialRoute in listOf("home", "library", "search", "settings")) &&
+                                         (targetRoute in listOf("home", "library", "search", "settings"))
+
+                                if (isTabSwitch) {
+                                    fadeOut(animationSpec = tween(160, easing = FastOutLinearInEasing)) +
+                                            scaleOut(targetScale = 0.98f, animationSpec = tween(160, easing = FastOutLinearInEasing))
+                                } else {
+                                    fadeOut(animationSpec = tween(180)) +
+                                            slideOutHorizontally(
+                                                targetOffsetX = { -(it * 0.15f).toInt() },
+                                                animationSpec = tween(260, easing = SnappyDecelerateEasing)
+                                            )
+                                }
                             }
                         },
                         popEnterTransition = {
-                            val initialRoute = initialState.destination.route ?: ""
-                            val targetRoute = targetState.destination.route ?: ""
-                            val isTabSwitch = (initialRoute in listOf("home", "library", "search", "settings")) &&
-                                     (targetRoute in listOf("home", "library", "search", "settings"))
-
-                            if (isTabSwitch) {
-                                fadeIn(animationSpec = tween(220, easing = LinearOutSlowInEasing)) +
-                                        scaleIn(initialScale = 0.98f, animationSpec = tween(220, easing = LinearOutSlowInEasing))
+                            if (reducedMotion) {
+                                fadeIn(animationSpec = SonnetMotion.reducedFadeTween())
                             } else {
-                                fadeIn(animationSpec = tween(220)) +
-                                        slideInHorizontally(
-                                            initialOffsetX = { -(it * 0.15f).toInt() },
-                                            animationSpec = tween(260, easing = SnappyDecelerateEasing)
-                                        )
+                                val initialRoute = initialState.destination.route ?: ""
+                                val targetRoute = targetState.destination.route ?: ""
+                                val isTabSwitch = (initialRoute in listOf("home", "library", "search", "settings")) &&
+                                         (targetRoute in listOf("home", "library", "search", "settings"))
+
+                                if (isTabSwitch) {
+                                    fadeIn(animationSpec = tween(220, easing = LinearOutSlowInEasing)) +
+                                            scaleIn(initialScale = 0.98f, animationSpec = tween(220, easing = LinearOutSlowInEasing))
+                                } else {
+                                    fadeIn(animationSpec = tween(220)) +
+                                            slideInHorizontally(
+                                                initialOffsetX = { -(it * 0.15f).toInt() },
+                                                animationSpec = tween(260, easing = SnappyDecelerateEasing)
+                                            )
+                                }
                             }
                         },
                         popExitTransition = {
-                            val initialRoute = initialState.destination.route ?: ""
-                            val targetRoute = targetState.destination.route ?: ""
-                            val isTabSwitch = (initialRoute in listOf("home", "library", "search", "settings")) &&
-                                     (targetRoute in listOf("home", "library", "search", "settings"))
-
-                            if (isTabSwitch) {
-                                fadeOut(animationSpec = tween(160, easing = FastOutLinearInEasing)) +
-                                        scaleOut(targetScale = 0.98f, animationSpec = tween(160, easing = FastOutLinearInEasing))
+                            if (reducedMotion) {
+                                fadeOut(animationSpec = SonnetMotion.reducedFadeTween())
                             } else {
-                                fadeOut(animationSpec = tween(180)) +
-                                        slideOutHorizontally(
-                                            targetOffsetX = { (it * 0.25f).toInt() },
-                                            animationSpec = tween(260, easing = SnappyDecelerateEasing)
-                                        )
+                                val initialRoute = initialState.destination.route ?: ""
+                                val targetRoute = targetState.destination.route ?: ""
+                                val isTabSwitch = (initialRoute in listOf("home", "library", "search", "settings")) &&
+                                         (targetRoute in listOf("home", "library", "search", "settings"))
+
+                                if (isTabSwitch) {
+                                    fadeOut(animationSpec = tween(160, easing = FastOutLinearInEasing)) +
+                                            scaleOut(targetScale = 0.98f, animationSpec = tween(160, easing = FastOutLinearInEasing))
+                                } else {
+                                    fadeOut(animationSpec = tween(180)) +
+                                            slideOutHorizontally(
+                                                targetOffsetX = { (it * 0.25f).toInt() },
+                                                animationSpec = tween(260, easing = SnappyDecelerateEasing)
+                                            )
+                                }
                             }
                         }
                     ) {
@@ -324,7 +389,14 @@ class MainActivity : ComponentActivity() {
                         ) {
                             MainMiniPlayer(
                                 audioPlayer = audioPlayer,
-                                onOpenNowPlaying = { isNowPlayingOpen = true }
+                                onOpenNowPlaying = { isNowPlayingOpen = true },
+                                modifier = if (!showBottomBar) {
+                                    Modifier
+                                        .navigationBarsPadding()
+                                        .padding(bottom = 8.dp)
+                                } else {
+                                    Modifier
+                                }
                             )
 
                             AnimatedVisibility(
@@ -341,23 +413,60 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    // Fullscreen Now Playing Overlay with drop-down exit animation
+                    // Fullscreen Now Playing Overlay with live drag-to-dismiss and spring settle
                     AnimatedVisibility(
                         visible = isNowPlayingOpen && currentTrack != null,
-                        enter = slideInVertically(
-                            initialOffsetY = { fullHeight -> fullHeight },
-                            animationSpec = tween(250, easing = SnappyDecelerateEasing)
-                        ),
-                        exit = slideOutVertically(
-                            targetOffsetY = { fullHeight -> fullHeight },
-                            animationSpec = tween(220, easing = SnappyAccelerateEasing)
-                        ),
+                        enter = if (reducedMotion) {
+                            fadeIn(SonnetMotion.reducedFadeTween())
+                        } else {
+                            slideInVertically(
+                                initialOffsetY = { fullHeight -> fullHeight },
+                                animationSpec = tween(260, easing = SnappyDecelerateEasing)
+                            )
+                        },
+                        exit = if (reducedMotion) {
+                            fadeOut(SonnetMotion.reducedFadeTween())
+                        } else {
+                            slideOutVertically(
+                                targetOffsetY = { fullHeight -> fullHeight },
+                                animationSpec = tween(220, easing = SnappyAccelerateEasing)
+                            )
+                        },
                         modifier = Modifier.fillMaxSize()
                     ) {
                         currentTrack?.let { track ->
                             NowPlayingScreen(
                                 trackId = track.id,
-                                onBackClick = { isNowPlayingOpen = false }
+                                onBackClick = { isNowPlayingOpen = false },
+                                onVerticalDrag = { delta ->
+                                    isDraggingNowPlaying = true
+                                    val next = (nowPlayingDragOffsetY + delta).coerceAtLeast(0f)
+                                    nowPlayingDragOffsetY = next
+                                    if (next >= dismissThresholdPx && !hasCrossedDismissThreshold) {
+                                        hasCrossedDismissThreshold = true
+                                        haptics.gestureStart()
+                                    } else if (next < dismissThresholdPx && hasCrossedDismissThreshold) {
+                                        hasCrossedDismissThreshold = false
+                                    }
+                                },
+                                onVerticalDragEnd = {
+                                    if (nowPlayingDragOffsetY >= dismissThresholdPx) {
+                                        isDraggingNowPlaying = false
+                                        isNowPlayingOpen = false
+                                    } else {
+                                        isDraggingNowPlaying = false
+                                        nowPlayingDragOffsetY = 0f
+                                        hasCrossedDismissThreshold = false
+                                    }
+                                },
+                                onVerticalDragCancel = {
+                                    isDraggingNowPlaying = false
+                                    nowPlayingDragOffsetY = 0f
+                                    hasCrossedDismissThreshold = false
+                                },
+                                modifier = Modifier.graphicsLayer {
+                                    translationY = if (reducedMotion) 0f else effectiveDragOffsetY
+                                }
                             )
                         }
                     }
@@ -386,7 +495,7 @@ fun MainMiniPlayer(
 
     AnimatedVisibility(
         visible = currentTrack != null,
-        modifier = modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        modifier = modifier.padding(horizontal = 8.dp),
         enter = expandVertically(
             animationSpec = tween(280, easing = EmphasizedDecelerateEasing)
         ) + fadeIn(tween(200)),
@@ -400,7 +509,8 @@ fun MainMiniPlayer(
                 isPlaying = isPlaying,
                 positionFlow = audioPlayer.currentPosition,
                 onPlayPauseClick = { audioPlayer.togglePlayPause() },
-                modifier = Modifier.clickable { onOpenNowPlaying() }
+                onNextClick = { audioPlayer.skipToNext() },
+                onClick = onOpenNowPlaying
             )
         }
     }

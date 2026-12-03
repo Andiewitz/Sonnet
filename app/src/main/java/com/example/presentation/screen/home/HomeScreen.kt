@@ -1,22 +1,52 @@
 package com.example.presentation.screen.home
 
+import android.net.Uri
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Equalizer
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -26,14 +56,36 @@ import androidx.navigation.NavController
 import com.example.SonnetApplication
 import com.example.domain.model.Playlist
 import com.example.domain.model.Track
-import com.example.presentation.component.AppBottomNavigationBar
-import com.example.presentation.component.MiniPlayer
-import com.example.presentation.component.TrackItem
+import com.example.presentation.component.AddToPlaylistDialog
 import com.example.presentation.component.AlbumArt
+import com.example.presentation.component.AnimatedEqualizerWaveIndicator
+import com.example.presentation.component.EqualizerBottomSheet
+import com.example.presentation.component.EqualizerIcon
+import com.example.presentation.component.PlaylistArtwork
 import com.example.presentation.component.PlaylistCardSkeleton
+import com.example.presentation.component.ProvideShimmer
 import com.example.presentation.component.RecentTrackCardSkeleton
+import com.example.presentation.component.TrackItem
 import com.example.presentation.component.TrackItemSkeleton
-import com.example.presentation.theme.*
+import com.example.presentation.theme.BgPrimary
+import com.example.presentation.theme.CuratedTitleStyle
+import com.example.presentation.theme.Lime400
+import com.example.presentation.theme.LocalMotionSettings
+import com.example.presentation.theme.LocalSonnetHaptics
+import com.example.presentation.theme.MonoTextStyle
+import com.example.presentation.theme.Radius2
+import com.example.presentation.theme.Radius3
+import com.example.presentation.theme.SeparatorColor
+import com.example.presentation.theme.SonnetHapticType
+import com.example.presentation.theme.SonnetMotion
+import com.example.presentation.theme.Surface1
+import com.example.presentation.theme.Surface2
+import com.example.presentation.theme.TextPrimary
+import com.example.presentation.theme.TextSecondary
+import com.example.presentation.theme.asCuratedTitle
+import com.example.presentation.theme.sonnetClickable
+import com.example.presentation.theme.sonnetPressScale
+import com.example.presentation.theme.staggeredEntrance
 
 @Composable
 fun HomeScreen(navController: NavController) {
@@ -49,168 +101,259 @@ fun HomeScreen(navController: NavController) {
         )
     )
 
+    val haptics = LocalSonnetHaptics.current
+    val reducedMotion = LocalMotionSettings.current.reducedMotion
+
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val recentTracks by viewModel.recentTracks.collectAsStateWithLifecycle()
     val mostPlayedTracks by viewModel.mostPlayedTracks.collectAsStateWithLifecycle()
-    val userName by appContainer.userPreferencesDataStore.userName.collectAsStateWithLifecycle(initialValue = "Andrei")
-    var trackToAdd by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<com.example.domain.model.Track?>(null) }
-    var showEqualizer by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val currentTrack by appContainer.audioPlayer.currentTrack.collectAsStateWithLifecycle()
+    val isPlaybackPlaying by appContainer.audioPlayer.isPlaying.collectAsStateWithLifecycle()
+    val isEqEnabled by appContainer.audioPlayer.equalizerManager.isEnabled.collectAsStateWithLifecycle()
+    val userName by appContainer.userPreferencesDataStore.userName
+        .collectAsStateWithLifecycle(initialValue = "Andrei")
+
+    var trackToAdd by remember { mutableStateOf<Track?>(null) }
+    var showEqualizer by remember { mutableStateOf(false) }
 
     Scaffold(
         containerColor = BgPrimary,
-        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0.dp)
+        contentWindowInsets = WindowInsets(0.dp)
     ) { padding ->
-        com.example.presentation.component.ProvideShimmer {
-            LazyColumn(
+        ProvideShimmer {
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
                     .statusBarsPadding(),
-                contentPadding = PaddingValues(top = 28.dp, bottom = 100.dp)
+                contentAlignment = Alignment.TopCenter
             ) {
-            item {
-                Row(
+                LazyColumn(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Top
+                        .fillMaxSize()
+                        .widthIn(max = 600.dp),
+                    contentPadding = PaddingValues(top = 24.dp, bottom = 164.dp)
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 16.dp)
-                    ) {
-                        Text(
-                            text = "Goodmorning,",
-                            color = TextSecondary,
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = userName,
-                            color = TextPrimary,
-                            style = MaterialTheme.typography.displayMedium
-                        )
-                    }
-                    IconButton(
-                        onClick = { showEqualizer = true },
-                        modifier = Modifier
-                            .size(42.dp)
-                            .background(BgTertiary, CircleShape)
-                    ) {
-                        com.example.presentation.component.EqualizerIcon(
-                            tint = AccentPrimary,
-                            size = 22.dp
-                        )
-                    }
-                }
-            }
-            
-            item {
-                Spacer(modifier = Modifier.height(12.dp))
-                SectionTitle("Your Top Playlists", Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-                if (playlists.isEmpty()) {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        items(4) {
-                            PlaylistCardSkeleton()
-                        }
-                    }
-                } else {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        items(playlists, key = { it.id }) { playlist ->
-                            PlaylistCard(
-                                playlist = playlist,
-                                modifier = Modifier.animateItem(),
-                                onClick = {
-                                    navController.navigate("playlist/${playlist.id}?name=${android.net.Uri.encode(playlist.name)}")
-                                }
-                            )
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(24.dp))
-            }
-            
-            item {
-                SectionTitle("Recent Songs", Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-            }
-            if (recentTracks.isEmpty()) {
-                val mockChunks = listOf(listOf(1, 2), listOf(3, 4), listOf(5, 6))
-                items(mockChunks, key = { it.first() }) { chunk ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        chunk.forEach { _ ->
-                            RecentTrackCardSkeleton(modifier = Modifier.weight(1f))
-                        }
-                    }
-                }
-            } else {
-                val recentChunks = recentTracks.take(6).chunked(2)
-                items(recentChunks, key = { "rec_${it.first().id}_${it.last().id}" }) { chunk ->
-                    Row(
-                        modifier = Modifier
-                            .animateItem()
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        chunk.forEach { track ->
-                            RecentTrackCard(
-                                track = track,
-                                modifier = Modifier.weight(1f),
-                                onClick = { viewModel.playRecentTrack(track) }
-                            )
-                        }
-                        if (chunk.size == 1) {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
-                    }
-                }
-            }
-            item { Spacer(modifier = Modifier.height(16.dp)) }
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 16.dp)
+                            ) {
+                                Text(
+                                    text = "Good morning,",
+                                    color = TextSecondary,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = userName,
+                                    color = TextPrimary,
+                                    style = MaterialTheme.typography.displayMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
 
-            item {
-                SectionTitle("Your Top Picks", Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-            }
-            if (mostPlayedTracks.isEmpty()) {
-                items(5) {
-                    TrackItemSkeleton()
+                            Box(contentAlignment = Alignment.TopEnd) {
+                                val eqInteraction = remember { MutableInteractionSource() }
+                                IconButton(
+                                    onClick = {
+                                        haptics.tap()
+                                        showEqualizer = true
+                                    },
+                                    interactionSource = eqInteraction,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .padding(4.dp)
+                                        .sonnetPressScale(eqInteraction, scaleDown = 0.90f)
+                                        .background(Surface2, CircleShape)
+                                        .testTag("home_equalizer_button")
+                                ) {
+                                    EqualizerIcon(
+                                        tint = TextPrimary,
+                                        size = 20.dp
+                                    )
+                                }
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = isEqEnabled,
+                                    enter = if (reducedMotion) {
+                                        fadeIn(SonnetMotion.reducedFadeTween())
+                                    } else {
+                                        scaleIn(SonnetMotion.iconPopSpring()) + fadeIn(SonnetMotion.stateTween())
+                                    },
+                                    exit = scaleOut() + fadeOut()
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(top = 4.dp, end = 4.dp)
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(Lime400)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Curated Shelf: your top playlists (Skeleton dissolve + staggered reveal)
+                    item {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        SectionTitle(
+                            title = "Your Top Playlists".asCuratedTitle(),
+                            isCurated = true,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                        AnimatedContent(
+                            targetState = playlists.isEmpty(),
+                            transitionSpec = {
+                                fadeIn(SonnetMotion.stateTween()) togetherWith fadeOut(SonnetMotion.stateTween())
+                            },
+                            label = "playlists_skeleton_crossfade"
+                        ) { isLoading ->
+                            if (isLoading) {
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
+                                    items(4) {
+                                        PlaylistCardSkeleton()
+                                    }
+                                }
+                            } else {
+                                LazyRow(
+                                    contentPadding = PaddingValues(start = 16.dp, end = 24.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
+                                    itemsIndexed(playlists, key = { _, p -> p.id }) { index, playlist ->
+                                        PlaylistCard(
+                                            playlist = playlist,
+                                            modifier = Modifier
+                                                .animateItem()
+                                                .staggeredEntrance(index),
+                                            onClick = {
+                                                navController.navigate(
+                                                    "playlist/${playlist.id}?name=${Uri.encode(playlist.name)}"
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(24.dp))
+                    }
+
+                    // Curated Shelf: recent songs
+                    item {
+                        SectionTitle(
+                            title = "Recent Songs".asCuratedTitle(),
+                            isCurated = true,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                    }
+                    if (recentTracks.isEmpty()) {
+                        val skeletonChunks = listOf(listOf(1, 2), listOf(3, 4), listOf(5, 6))
+                        itemsIndexed(skeletonChunks, key = { _, chunk -> chunk.first() }) { _, chunk ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                chunk.forEach { _ ->
+                                    RecentTrackCardSkeleton(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    } else {
+                        val recentChunks = recentTracks.take(6).chunked(2)
+                        itemsIndexed(
+                            recentChunks,
+                            key = { _, chunk -> "rec_${chunk.first().id}_${chunk.last().id}" }
+                        ) { rowIndex, chunk ->
+                            Row(
+                                modifier = Modifier
+                                    .animateItem()
+                                    .staggeredEntrance(rowIndex)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                chunk.forEach { track ->
+                                    RecentTrackCard(
+                                        track = track,
+                                        isActive = currentTrack?.id == track.id,
+                                        isPaused = !isPlaybackPlaying,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = { viewModel.playRecentTrack(track) }
+                                    )
+                                }
+                                if (chunk.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+
+                    item { Spacer(modifier = Modifier.height(20.dp)) }
+
+                    // Curated Shelf: your top picks
+                    item {
+                        SectionTitle(
+                            title = "Your Top Picks".asCuratedTitle(),
+                            isCurated = true,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                    }
+                    if (mostPlayedTracks.isEmpty()) {
+                        items(5) {
+                            TrackItemSkeleton()
+                        }
+                    } else {
+                        val topPicks = mostPlayedTracks.take(10)
+                        itemsIndexed(topPicks, key = { _, track -> track.id }) { index, track ->
+                            Column(
+                                modifier = Modifier
+                                    .animateItem()
+                                    .staggeredEntrance(index)
+                            ) {
+                                TrackItem(
+                                    track = track,
+                                    isPlaying = currentTrack?.id == track.id,
+                                    isPlaybackPaused = !isPlaybackPlaying,
+                                    onClick = { viewModel.playTopPickTrack(track) },
+                                    onMoreClick = { trackToAdd = track }
+                                )
+                                HorizontalDivider(
+                                    color = SeparatorColor,
+                                    modifier = Modifier.padding(start = 72.dp, end = 16.dp)
+                                )
+                            }
+                        }
+                    }
+                    item { Spacer(modifier = Modifier.height(16.dp)) }
                 }
-            } else {
-                items(mostPlayedTracks.take(10), key = { it.id }) { track ->
-                    TrackItem(
-                        track = track,
-                        modifier = Modifier.animateItem(),
-                        onClick = { viewModel.playTopPickTrack(track) },
-                        onMoreClick = { trackToAdd = track }
-                    )
-                }
             }
-            item { Spacer(modifier = Modifier.height(16.dp)) }
-        }
         }
     }
 
     trackToAdd?.let { track ->
-        com.example.presentation.component.AddToPlaylistDialog(
+        AddToPlaylistDialog(
             track = track,
             onDismiss = { trackToAdd = null }
         )
     }
 
     if (showEqualizer) {
-        com.example.presentation.component.EqualizerBottomSheet(
+        EqualizerBottomSheet(
             equalizerManager = appContainer.audioPlayer.equalizerManager,
             onDismiss = { showEqualizer = false }
         )
@@ -218,37 +361,49 @@ fun HomeScreen(navController: NavController) {
 }
 
 @Composable
-fun SectionTitle(title: String, modifier: Modifier = Modifier) {
+fun SectionTitle(
+    title: String,
+    modifier: Modifier = Modifier,
+    isCurated: Boolean = false
+) {
     Text(
         text = title,
-        style = MaterialTheme.typography.titleLarge,
+        style = if (isCurated) CuratedTitleStyle else MaterialTheme.typography.titleLarge,
         color = TextPrimary,
         modifier = modifier
     )
 }
 
 @Composable
-fun PlaylistCard(playlist: Playlist, modifier: Modifier = Modifier, onClick: () -> Unit = {}) {
+fun PlaylistCard(
+    playlist: Playlist,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit = {}
+) {
     Column(
         modifier = modifier
-            .width(120.dp)
-            .clickable(onClick = onClick)
+            .width(156.dp)
+            .sonnetClickable(scaleDown = 0.97f, hapticType = SonnetHapticType.TAP, onClick = onClick)
+            .clip(RoundedCornerShape(Radius3))
     ) {
-        com.example.presentation.component.PlaylistArtwork(
+        PlaylistArtwork(
             artworkUris = playlist.artworkUris,
-            modifier = Modifier.size(120.dp)
+            modifier = Modifier
+                .size(156.dp)
+                .clip(RoundedCornerShape(Radius3))
+                .border(1.dp, SeparatorColor, RoundedCornerShape(Radius3))
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = playlist.name,
-            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
             color = TextPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
         Text(
-            text = "${playlist.trackCount} tracks",
-            style = MaterialTheme.typography.labelMedium,
+            text = if (playlist.trackCount == 1) "1 song" else "${playlist.trackCount} songs",
+            style = MonoTextStyle,
             color = TextSecondary,
             maxLines = 1
         )
@@ -256,28 +411,54 @@ fun PlaylistCard(playlist: Playlist, modifier: Modifier = Modifier, onClick: () 
 }
 
 @Composable
-fun RecentTrackCard(track: Track, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun RecentTrackCard(
+    track: Track,
+    isActive: Boolean = false,
+    isPaused: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(BgSecondary)
-            .clickable(onClick = onClick),
+            .height(56.dp)
+            .sonnetClickable(scaleDown = 0.97f, hapticType = SonnetHapticType.TAP, onClick = onClick)
+            .clip(RoundedCornerShape(Radius3))
+            .background(Surface1)
+            .padding(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        AlbumArt(
-            uri = track.albumArtUri,
+        Box(
             modifier = Modifier
-                .size(48.dp)
-                .background(BgTertiary)
-        )
-        Spacer(modifier = Modifier.width(8.dp))
+                .size(44.dp)
+                .clip(RoundedCornerShape(Radius2)),
+            contentAlignment = Alignment.Center
+        ) {
+            AlbumArt(
+                uri = track.albumArtUri,
+                modifier = Modifier.fillMaxSize()
+            )
+            if (isActive) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.56f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AnimatedEqualizerWaveIndicator(
+                        color = Lime400,
+                        isPaused = isPaused
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.width(10.dp))
         Text(
             text = track.title,
-            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
             color = TextPrimary,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(end = 8.dp)
+            modifier = Modifier.padding(end = 4.dp)
         )
     }
 }

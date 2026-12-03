@@ -1,38 +1,54 @@
 package com.example.presentation.theme
 
-import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.Color
 
 private val AppColorScheme = darkColorScheme(
-    primary = AccentPrimary,
-    onPrimary = TextOnAccent,
-    secondary = BgSecondary,
+    primary = TintBlue,
+    onPrimary = Color.White,
+    primaryContainer = TintSolid,
+    onPrimaryContainer = Color.White,
+    secondary = Surface2,
     onSecondary = TextPrimary,
+    secondaryContainer = Surface1,
+    onSecondaryContainer = TextPrimary,
+    tertiary = Lime400,
+    onTertiary = Color.Black,
+    tertiaryContainer = Lime950,
+    onTertiaryContainer = Lime400,
     background = BgPrimary,
     onBackground = TextPrimary,
-    surface = BgSecondary,
+    surface = Surface1,
     onSurface = TextPrimary,
-    surfaceVariant = BgTertiary,
+    surfaceVariant = Surface2,
     onSurfaceVariant = TextSecondary,
-    error = ErrorColor
+    outline = SeparatorColor,
+    outlineVariant = Surface3,
+    error = DangerColor,
+    onError = Color.White
 )
 
 @Composable
 fun AppTheme(
-    darkTheme: Boolean = true, // Always dark theme for Sophisticated Dark
-    dynamicColor: Boolean = false, // Disable dynamic color to maintain theme
+    darkTheme: Boolean = true,
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    MaterialTheme(
-        colorScheme = AppColorScheme,
-        typography = Typography,
-        content = content
-    )
+    val motionSettings = rememberSystemMotionSettings()
+    val sonnetHaptics = rememberAndroidSonnetHaptics()
+
+    CompositionLocalProvider(
+        LocalMotionSettings provides motionSettings,
+        LocalSonnetHaptics provides sonnetHaptics
+    ) {
+        MaterialTheme(
+            colorScheme = AppColorScheme,
+            typography = Typography,
+            shapes = AppShapes,
+            content = content
+        )
+    }
 }

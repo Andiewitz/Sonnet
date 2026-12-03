@@ -7,13 +7,48 @@ import com.example.domain.model.Album
 import com.example.domain.model.Artist
 import com.example.domain.model.Playlist
 import com.example.domain.model.Track
+import com.example.domain.usecase.CreatePlaylistUseCase
 import com.example.domain.usecase.GetAllTracksUseCase
 import com.example.domain.usecase.GetPlaylistsUseCase
-import com.example.domain.usecase.CreatePlaylistUseCase
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.launch
 import com.example.player.AudioPlayer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+enum class LibraryCategory {
+    PLAYLISTS,
+    ARTISTS,
+    ALBUMS,
+    SONGS
+}
+
+enum class LibrarySortOption {
+    RECENT,
+    TITLE,
+    ARTIST
+}
+
+sealed interface RecentlyAddedItem {
+    val stableKey: String
+
+    data class AlbumItem(
+        val album: Album,
+        val recencyScore: Long
+    ) : RecentlyAddedItem {
+        override val stableKey: String = "recent_album_${album.title}_${album.tracks.firstOrNull()?.id}"
+    }
+
+    data class PlaylistItem(
+        val playlist: Playlist
+    ) : RecentlyAddedItem {
+        override val stableKey: String = "recent_playlist_${playlist.id}"
+    }
+}
 
 class LibraryViewModel(
     getAllTracksUseCase: GetAllTracksUseCase,
@@ -25,10 +60,10 @@ class LibraryViewModel(
     val tracks: StateFlow<List<Track>> = getAllTracksUseCase()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val playlists: StateFlow<List<Playlist>> = getPlaylistsUseCase()
+    val userPlaylists: StateFlow<List<Playlist>> = getPlaylistsUseCase()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-        
-    val allPlaylists: StateFlow<List<Playlist>> = combine(tracks, playlists) { trackList, playlistList ->
+
+    val allPlaylists: StateFlow<List<Playlist>> = combine(tracks, userPlaylists) { trackList, playlistList ->
         listOf(
             Playlist(
                 id = -1L,
@@ -38,7 +73,7 @@ class LibraryViewModel(
             )
         ) + playlistList
     }.flowOn(Dispatchers.Default)
-    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val allAlbums: StateFlow<List<Album>> = tracks.map { trackList ->
         trackList.groupBy { it.album }
@@ -53,7 +88,7 @@ class LibraryViewModel(
             }
             .sortedBy { it.title.lowercase() }
     }.flowOn(Dispatchers.Default)
-    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val allArtists: StateFlow<List<Artist>> = tracks.map { trackList ->
         trackList.groupBy { it.artist }
@@ -69,7 +104,38 @@ class LibraryViewModel(
             }
             .sortedBy { it.name.lowercase() }
     }.flowOn(Dispatchers.Default)
-    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /**
+     * Interleaves newest user playlists (Room ID desc) and recently added albums
+     * (MediaStore track ID desc) so both playlists and albums surface in the
+     * Apple Music-style Recently Added 2-column grid.
+     */
+    val recentlyAddedItems: StateFlow<List<RecentlyAddedItem>> =
+        combine(allAlbums, userPlaylists) { albums, playlists ->
+            val recentAlbums = albums
+                .map { album ->
+                    RecentlyAddedItem.AlbumItem(
+                        album = album,
+                        recencyScore = album.tracks.maxOfOrNull { it.id } ?: 0L
+                    )
+                }
+                .sortedByDescending { it.recencyScore }
+
+            val recentPlaylists = playlists
+                .sortedByDescending { it.id }
+                .map { RecentlyAddedItem.PlaylistItem(it) }
+
+            val merged = mutableListOf<RecentlyAddedItem>()
+            val maxLen = maxOf(recentAlbums.size, recentPlaylists.size)
+            for (i in 0 until maxLen) {
+                if (i < recentPlaylists.size) merged.add(recentPlaylists[i])
+                if (i < recentAlbums.size) merged.add(recentAlbums[i])
+                if (merged.size >= 16) break
+            }
+            merged.take(16)
+        }.flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val currentTrack = audioPlayer.currentTrack
     val isPlaying = audioPlayer.isPlaying
@@ -81,6 +147,29 @@ class LibraryViewModel(
         }
     }
 
+    fun playTrackFromList(list: List<Track>, track: Track) {
+        if (list.isEmpty()) return
+        val index = list.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        audioPlayer.setPlaylist(list, index)
+    }
+
+    fun playAll(list: List<Track>) {
+        if (list.isEmpty()) return
+        if (audioPlayer.shuffleModeEnabled.value) {
+            audioPlayer.toggleShuffle()
+        }
+        audioPlayer.setPlaylist(list, 0)
+    }
+
+    fun shuffleAll(list: List<Track>) {
+        if (list.isEmpty()) return
+        if (!audioPlayer.shuffleModeEnabled.value) {
+            audioPlayer.toggleShuffle()
+        }
+        val randomIndex = list.indices.random()
+        audioPlayer.setPlaylist(list, randomIndex)
+    }
+
     companion object {
         fun provideFactory(
             getAllTracksUseCase: GetAllTracksUseCase,
@@ -90,7 +179,12 @@ class LibraryViewModel(
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return LibraryViewModel(getAllTracksUseCase, getPlaylistsUseCase, createPlaylistUseCase, audioPlayer) as T
+                return LibraryViewModel(
+                    getAllTracksUseCase,
+                    getPlaylistsUseCase,
+                    createPlaylistUseCase,
+                    audioPlayer
+                ) as T
             }
         }
     }
