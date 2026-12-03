@@ -31,8 +31,8 @@ class PlaylistRepositoryImpl(
         }
     }
 
-    override suspend fun createPlaylist(name: String) {
-        playlistDao.insertPlaylist(PlaylistEntity(name = name))
+    override suspend fun createPlaylist(name: String): Long {
+        return playlistDao.insertPlaylist(PlaylistEntity(name = name))
     }
 
     override suspend fun addTrackToPlaylist(playlistId: Long, trackId: Long) {

@@ -39,8 +39,8 @@ val SuccessColor = Color(0xFF30D158)      // --success
 val WarningColor = Color(0xFFFF9F0A)      // --warning
 
 // Liquid Glass Tokens (Dark)
-val GlassBg = Color(0xB82C2C2E)           // rgba(44,44,46,0.72)
-val GlassBorder = Color(0x24FFFFFF)       // rgba(255,255,255,0.14)
+val GlassBg = Color(0xD92C2C2E)           // rgba(44,44,46,0.85) denser frosted legibility
+val GlassBorder = Color(0x2EFFFFFF)       // rgba(255,255,255,0.18) crisp specular rim
 val GlassShadow = Color(0x66000000)       // rgba(0,0,0,0.40)
 val ArtShadow = Color(0x73000000)         // rgba(0,0,0,0.45)
 

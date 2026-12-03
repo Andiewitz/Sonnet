@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -35,14 +34,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
@@ -65,6 +63,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -76,6 +75,8 @@ import com.example.domain.model.Track
 import com.example.presentation.component.AddToPlaylistDialog
 import com.example.presentation.component.AlbumArt
 import com.example.presentation.component.PlaylistArtwork
+import com.example.presentation.component.SonnetBottomSheet
+import com.example.presentation.component.SonnetSheetHeader
 import com.example.presentation.component.TrackItem
 import com.example.presentation.theme.ArtShadow
 import com.example.presentation.theme.BgPrimary
@@ -87,16 +88,13 @@ import com.example.presentation.theme.MonoTextStyle
 import com.example.presentation.theme.PillShape
 import com.example.presentation.theme.Radius2
 import com.example.presentation.theme.Radius4
-import com.example.presentation.theme.Radius5
 import com.example.presentation.theme.SeparatorColor
 import com.example.presentation.theme.SonnetHapticType
 import com.example.presentation.theme.SonnetIcons
 import com.example.presentation.theme.SonnetMotion
-import com.example.presentation.theme.Surface1
 import com.example.presentation.theme.Surface2
 import com.example.presentation.theme.TextPrimary
 import com.example.presentation.theme.TextSecondary
-import com.example.presentation.theme.TextTertiary
 import com.example.presentation.theme.TintBlue
 import com.example.presentation.theme.animatedFocusBorder
 import com.example.presentation.theme.rememberArtworkTint
@@ -435,7 +433,6 @@ fun PlaylistDetailScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddSongsToPlaylistSheet(
     playlistName: String,
@@ -460,35 +457,20 @@ fun AddSongsToPlaylistSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = Surface1,
-        shape = RoundedCornerShape(topStart = Radius5, topEnd = Radius5),
-        dragHandle = {
-            Box(
-                modifier = Modifier
-                    .padding(top = 12.dp, bottom = 6.dp)
-                    .width(36.dp)
-                    .height(5.dp)
-                    .clip(CircleShape)
-                    .background(TextTertiary.copy(alpha = 0.5f))
-            )
-        }
-    ) {
+    SonnetBottomSheet(onDismiss = onDismiss) { requestDismiss ->
+        SonnetSheetHeader(
+            title = "Add to $playlistName",
+            subtitle = if (allTracks.size == 1) "1 song in library" else "${allTracks.size} songs in library",
+            onCloseClick = requestDismiss,
+            closeButtonTestTag = "add_songs_close_button"
+        )
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(bottom = 24.dp)
+                .weight(1f, fill = false)
+                .padding(bottom = 16.dp)
         ) {
-            Text(
-                text = "Add to $playlistName",
-                style = MaterialTheme.typography.titleLarge,
-                color = TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-            )
 
             val searchIconTint by animateColorAsState(
                 targetValue = if (isSearchFocused) TintBlue else TextSecondary,
@@ -552,6 +534,7 @@ fun AddSongsToPlaylistSheet(
                     }
                 },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 shape = PillShape,
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = GlassBg,
@@ -568,6 +551,7 @@ fun AddSongsToPlaylistSheet(
                     .heightIn(min = 48.dp)
                     .onFocusChanged { isSearchFocused = it.isFocused }
                     .animatedFocusBorder(isFocused = isSearchFocused, shape = PillShape)
+                    .testTag("add_songs_search_input")
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -576,7 +560,8 @@ fun AddSongsToPlaylistSheet(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(200.dp),
+                        .weight(1f, fill = false)
+                        .heightIn(min = 120.dp, max = 200.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -587,7 +572,10 @@ fun AddSongsToPlaylistSheet(
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier.heightIn(max = 420.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .heightIn(max = 380.dp)
                 ) {
                     items(filteredTracks, key = { it.id }) { track ->
                         val isAlreadyAdded = existingTrackIds.contains(track.id)

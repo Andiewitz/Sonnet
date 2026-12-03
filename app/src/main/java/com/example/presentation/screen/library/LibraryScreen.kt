@@ -34,24 +34,15 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,13 +53,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -82,23 +70,17 @@ import com.example.domain.model.Artist
 import com.example.domain.model.Playlist
 import com.example.domain.model.Track
 import com.example.presentation.component.AddToPlaylistDialog
+import com.example.presentation.component.CreatePlaylistSheet
 import com.example.presentation.component.TrackItem
 import com.example.presentation.theme.BgPrimary
 import com.example.presentation.theme.LocalMotionSettings
 import com.example.presentation.theme.LocalSonnetHaptics
-import com.example.presentation.theme.PillShape
-import com.example.presentation.theme.Radius3
-import com.example.presentation.theme.Radius4
-import com.example.presentation.theme.SeparatorColor
 import com.example.presentation.theme.SonnetIcons
 import com.example.presentation.theme.SonnetMotion
-import com.example.presentation.theme.Surface1
 import com.example.presentation.theme.Surface2
 import com.example.presentation.theme.TextPrimary
 import com.example.presentation.theme.TextSecondary
-import com.example.presentation.theme.TextTertiary
 import com.example.presentation.theme.TintBlue
-import com.example.presentation.theme.TintSolid
 import com.example.presentation.theme.sonnetPressScale
 import com.example.presentation.theme.staggeredEntrance
 import kotlinx.coroutines.Dispatchers
@@ -314,11 +296,10 @@ fun LibraryScreen(
     }
 
     if (showAddDialog) {
-        CreatePlaylistDialog(
+        CreatePlaylistSheet(
             onDismiss = { showAddDialog = false },
             onCreate = { name ->
                 viewModel.createPlaylist(name)
-                showAddDialog = false
             }
         )
     }
@@ -912,99 +893,4 @@ private fun LibraryCategoryDrillDown(
             }
         }
     }
-}
-
-@Composable
-private fun CreatePlaylistDialog(
-    onDismiss: () -> Unit,
-    onCreate: (String) -> Unit
-) {
-    var playlistName by remember { mutableStateOf("") }
-    val trimmed = playlistName.trim()
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Surface1,
-        shape = RoundedCornerShape(Radius4),
-        title = {
-            Text(
-                text = stringResource(R.string.library_create_playlist_title),
-                style = MaterialTheme.typography.titleLarge,
-                color = TextPrimary
-            )
-        },
-        text = {
-            OutlinedTextField(
-                value = playlistName,
-                onValueChange = { playlistName = it },
-                label = {
-                    Text(
-                        text = stringResource(R.string.library_create_playlist_label),
-                        color = TextSecondary
-                    )
-                },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.Words,
-                    imeAction = ImeAction.Done
-                ),
-                keyboardActions = KeyboardActions(
-                    onDone = {
-                        if (trimmed.isNotEmpty()) onCreate(trimmed)
-                    }
-                ),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = TextPrimary,
-                    unfocusedTextColor = TextPrimary,
-                    focusedBorderColor = TintBlue,
-                    unfocusedBorderColor = SeparatorColor,
-                    focusedLabelColor = TintBlue,
-                    unfocusedLabelColor = TextSecondary,
-                    cursorColor = TintBlue,
-                    focusedContainerColor = Surface2,
-                    unfocusedContainerColor = Surface2
-                ),
-                shape = RoundedCornerShape(Radius3),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("library_create_playlist_input")
-            )
-        },
-        confirmButton = {
-            val haptics = LocalSonnetHaptics.current
-            Button(
-                onClick = {
-                    if (trimmed.isNotEmpty()) {
-                        haptics.confirm()
-                        onCreate(trimmed)
-                    }
-                },
-                enabled = trimmed.isNotEmpty(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = TintSolid,
-                    contentColor = Color.White,
-                    disabledContainerColor = Surface2,
-                    disabledContentColor = TextTertiary
-                ),
-                shape = PillShape,
-                modifier = Modifier.testTag("library_create_playlist_confirm")
-            ) {
-                Text(
-                    text = stringResource(R.string.library_create_button),
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.testTag("library_create_playlist_cancel")
-            ) {
-                Text(
-                    text = stringResource(R.string.library_cancel_button),
-                    color = TintBlue
-                )
-            }
-        }
-    )
 }

@@ -27,19 +27,18 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -49,8 +48,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -61,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -79,12 +79,14 @@ import com.example.R
 import com.example.SonnetApplication
 import com.example.presentation.component.EqualizerBottomSheet
 import com.example.presentation.component.EqualizerIcon
+import com.example.presentation.component.SonnetBottomSheet
+import com.example.presentation.component.SonnetSheetHeader
+import com.example.presentation.component.SonnetSheetTextField
 import com.example.presentation.theme.BgPrimary
 import com.example.presentation.theme.LocalMotionSettings
 import com.example.presentation.theme.LocalSonnetHaptics
 import com.example.presentation.theme.MonoTextStyle
 import com.example.presentation.theme.PillShape
-import com.example.presentation.theme.Radius3
 import com.example.presentation.theme.Radius4
 import com.example.presentation.theme.SeparatorColor
 import com.example.presentation.theme.SonnetHapticType
@@ -102,6 +104,7 @@ import com.example.presentation.theme.TintSolid
 import com.example.presentation.theme.sonnetClickable
 import com.example.presentation.theme.sonnetPressScale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -705,29 +708,70 @@ private fun EditDisplayNameDialog(
     var nameInput by remember(currentName) { mutableStateOf(currentName) }
     val trimmed = nameInput.trim()
     val haptics = LocalSonnetHaptics.current
+    val focusRequester = remember { FocusRequester() }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Surface1,
-        shape = RoundedCornerShape(Radius4),
-        title = {
-            Text(
-                text = stringResource(R.string.settings_edit_name_title),
-                style = MaterialTheme.typography.titleLarge,
-                color = TextPrimary
-            )
-        },
-        text = {
-            OutlinedTextField(
-                value = nameInput,
-                onValueChange = { nameInput = it },
-                singleLine = true,
-                label = {
+    LaunchedEffect(Unit) {
+        delay(180L)
+        runCatching { focusRequester.requestFocus() }
+    }
+
+    SonnetBottomSheet(onDismiss = onDismiss) { requestDismiss ->
+        SonnetSheetHeader(
+            title = stringResource(R.string.settings_edit_name_title),
+            subtitle = stringResource(R.string.settings_display_name_subtitle),
+            onCloseClick = requestDismiss,
+            closeButtonTestTag = "settings_name_close_button"
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, bottom = 20.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(Surface2),
+                    contentAlignment = Alignment.Center
+                ) {
                     Text(
-                        text = stringResource(R.string.settings_edit_name_label),
+                        text = trimmed.take(1).uppercase().ifEmpty { "?" },
+                        style = MaterialTheme.typography.titleLarge,
+                        color = if (trimmed.isNotEmpty()) TintBlue else TextTertiary
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = trimmed.ifEmpty { "Listener" },
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (trimmed.isNotEmpty()) TextPrimary else TextTertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Shown on Home greeting",
+                        style = MaterialTheme.typography.labelMedium,
                         color = TextSecondary
                     )
-                },
+                }
+            }
+
+            SonnetSheetTextField(
+                value = nameInput,
+                onValueChange = { nameInput = it },
+                placeholder = stringResource(R.string.settings_edit_name_label),
+                focusRequester = focusRequester,
                 keyboardOptions = KeyboardOptions(
                     capitalization = KeyboardCapitalization.Words,
                     imeAction = ImeAction.Done
@@ -737,71 +781,76 @@ private fun EditDisplayNameDialog(
                         if (trimmed.isNotEmpty()) {
                             haptics.confirm()
                             onSave(trimmed)
+                            requestDismiss()
                         }
                     }
                 ),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = TintBlue,
-                    unfocusedBorderColor = SeparatorColor,
-                    focusedLabelColor = TintBlue,
-                    unfocusedLabelColor = TextSecondary,
-                    focusedTextColor = TextPrimary,
-                    unfocusedTextColor = TextPrimary,
-                    cursorColor = TintBlue,
-                    focusedContainerColor = Surface2,
-                    unfocusedContainerColor = Surface2
-                ),
-                shape = RoundedCornerShape(Radius3),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("settings_name_input")
+                inputTestTag = "settings_name_input"
             )
-        },
-        confirmButton = {
-            val saveInteraction = remember { MutableInteractionSource() }
-            Button(
-                onClick = {
-                    if (trimmed.isNotEmpty()) {
-                        haptics.confirm()
-                        onSave(trimmed)
-                    }
-                },
-                interactionSource = saveInteraction,
-                enabled = trimmed.isNotEmpty(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = TintSolid,
-                    contentColor = Color.White,
-                    disabledContainerColor = Surface2,
-                    disabledContentColor = TextTertiary
-                ),
-                shape = PillShape,
-                modifier = Modifier
-                    .sonnetPressScale(saveInteraction, scaleDown = 0.95f, enabled = trimmed.isNotEmpty())
-                    .testTag("settings_name_save_button")
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    text = stringResource(R.string.settings_save),
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        },
-        dismissButton = {
-            val cancelInteraction = remember { MutableInteractionSource() }
-            TextButton(
-                onClick = {
-                    haptics.tap()
-                    onDismiss()
-                },
-                interactionSource = cancelInteraction,
-                modifier = Modifier
-                    .sonnetPressScale(cancelInteraction, scaleDown = 0.95f)
-                    .testTag("settings_name_cancel_button")
-            ) {
-                Text(
-                    text = stringResource(R.string.settings_cancel),
-                    color = TintBlue
-                )
+                val cancelInteraction = remember { MutableInteractionSource() }
+                val saveInteraction = remember { MutableInteractionSource() }
+
+                Button(
+                    onClick = {
+                        haptics.tap()
+                        requestDismiss()
+                    },
+                    interactionSource = cancelInteraction,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Surface2,
+                        contentColor = TextPrimary
+                    ),
+                    shape = PillShape,
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .sonnetPressScale(cancelInteraction, scaleDown = 0.96f)
+                        .testTag("settings_name_cancel_button")
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_cancel),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                }
+
+                Button(
+                    onClick = {
+                        if (trimmed.isNotEmpty()) {
+                            haptics.confirm()
+                            onSave(trimmed)
+                            requestDismiss()
+                        }
+                    },
+                    interactionSource = saveInteraction,
+                    enabled = trimmed.isNotEmpty(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = TintSolid,
+                        contentColor = Color.White,
+                        disabledContainerColor = Surface2,
+                        disabledContentColor = TextTertiary
+                    ),
+                    shape = PillShape,
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    modifier = Modifier
+                        .weight(1.3f)
+                        .height(48.dp)
+                        .sonnetPressScale(saveInteraction, scaleDown = 0.96f, enabled = trimmed.isNotEmpty())
+                        .testTag("settings_name_save_button")
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_save),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                }
             }
         }
-    )
+    }
 }

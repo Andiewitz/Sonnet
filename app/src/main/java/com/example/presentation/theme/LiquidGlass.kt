@@ -48,7 +48,7 @@ fun LiquidGlassSurface(
             modifier = Modifier.background(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.08f),
+                        Color.White.copy(alpha = 0.09f),
                         Color.Transparent
                     )
                 )

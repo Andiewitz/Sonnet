@@ -495,7 +495,9 @@ fun MainMiniPlayer(
 
     AnimatedVisibility(
         visible = currentTrack != null,
-        modifier = modifier.padding(horizontal = 8.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp),
         enter = expandVertically(
             animationSpec = tween(280, easing = EmphasizedDecelerateEasing)
         ) + fadeIn(tween(200)),
@@ -504,14 +506,20 @@ fun MainMiniPlayer(
         ) + fadeOut(tween(160))
     ) {
         currentTrack?.let { track ->
-            com.example.presentation.component.MiniPlayer(
-                track = track,
-                isPlaying = isPlaying,
-                positionFlow = audioPlayer.currentPosition,
-                onPlayPauseClick = { audioPlayer.togglePlayPause() },
-                onNextClick = { audioPlayer.skipToNext() },
-                onClick = onOpenNowPlaying
-            )
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                com.example.presentation.component.MiniPlayer(
+                    track = track,
+                    isPlaying = isPlaying,
+                    positionFlow = audioPlayer.currentPosition,
+                    onPlayPauseClick = { audioPlayer.togglePlayPause() },
+                    onNextClick = { audioPlayer.skipToNext() },
+                    onClick = onOpenNowPlaying,
+                    modifier = Modifier.widthIn(max = 576.dp)
+                )
+            }
         }
     }
 }

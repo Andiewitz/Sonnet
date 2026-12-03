@@ -5,7 +5,7 @@ import com.example.domain.repository.PlaylistRepository
 class CreatePlaylistUseCase(
     private val repository: PlaylistRepository
 ) {
-    suspend operator fun invoke(name: String) {
-        repository.createPlaylist(name)
+    suspend operator fun invoke(name: String): Long {
+        return repository.createPlaylist(name)
     }
 }
