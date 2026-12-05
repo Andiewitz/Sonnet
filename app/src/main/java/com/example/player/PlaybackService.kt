@@ -10,16 +10,22 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import androidx.annotation.OptIn
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.MediaConstants
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import com.example.MainActivity
+import com.example.R
 import com.example.SonnetApplication
 import com.example.di.AppContainer
+import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 
@@ -40,10 +46,12 @@ class PlaybackService : MediaSessionService() {
 
     companion object {
         const val NOTIFICATION_CHANNEL_ID = "sonnet_playback_channel"
+        private const val NOTIFICATION_ID = 1001
         private const val ACTION_SHUFFLE = "ACTION_SHUFFLE"
         private const val ACTION_REPEAT = "ACTION_REPEAT"
     }
 
+    @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
 
@@ -64,17 +72,20 @@ class PlaybackService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        mediaSession = MediaSession.Builder(this, navigablePlayer)
+        setMediaNotificationProvider(SonnetMediaNotificationProvider(this))
+
+        val sessionExtras = Bundle().apply {
+            putBoolean(MediaConstants.EXTRAS_KEY_SLOT_RESERVATION_SEEK_TO_PREV, true)
+            putBoolean(MediaConstants.EXTRAS_KEY_SLOT_RESERVATION_SEEK_TO_NEXT, true)
+        }
+
+        val session = MediaSession.Builder(this, navigablePlayer)
             .setSessionActivity(pendingIntent)
             .setCallback(CustomCallback())
+            .setExtras(sessionExtras)
             .build()
-
-        val notificationProvider = DefaultMediaNotificationProvider.Builder(this)
-            .setChannelId(NOTIFICATION_CHANNEL_ID)
-            .setChannelName(com.example.R.string.playback_channel_name)
-            .build()
-            .apply { setSmallIcon(com.example.R.drawable.ic_notification_small) }
-        setMediaNotificationProvider(notificationProvider)
+        mediaSession = session
+        addSession(session)
 
         attachPlayerListener(navigablePlayer)
 
@@ -82,14 +93,14 @@ class PlaybackService : MediaSessionService() {
             runOnMainThread {
                 val updatedPlayer = buildNavigablePlayer(newPlayer, appContainer)
                 attachPlayerListener(updatedPlayer)
-                mediaSession?.let { session ->
-                    session.setPlayer(updatedPlayer)
-                    updateCustomLayout(session)
+                mediaSession?.let { activeSession ->
+                    activeSession.setPlayer(updatedPlayer)
+                    updateCustomLayout(activeSession)
                 }
             }
         }
 
-        mediaSession?.let { updateCustomLayout(it) }
+        updateCustomLayout(session)
     }
 
     private fun buildNavigablePlayer(
@@ -133,10 +144,10 @@ class PlaybackService : MediaSessionService() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 NOTIFICATION_CHANNEL_ID,
-                getString(com.example.R.string.playback_channel_name),
+                getString(R.string.playback_channel_name),
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = getString(com.example.R.string.playback_channel_description)
+                description = getString(R.string.playback_channel_description)
                 setShowBadge(false)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             }
@@ -145,42 +156,35 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    @OptIn(UnstableApi::class)
     private fun buildCustomButtons(): List<CommandButton> {
         val audioPlayer = (application as SonnetApplication).container.audioPlayer
         val shuffleEnabled = audioPlayer.shuffleModeEnabled.value
         val repeatMode = audioPlayer.repeatMode.value
 
-        val shuffleIcon = if (shuffleEnabled) {
-            com.example.R.drawable.ic_shuffle_on
-        } else {
-            com.example.R.drawable.ic_shuffle_off
-        }
+        val shuffleIcon = if (shuffleEnabled) R.drawable.ic_shuffle_on else R.drawable.ic_shuffle_off
         val shuffleLabel = getString(
-            if (shuffleEnabled) com.example.R.string.notification_shuffle_on
-            else com.example.R.string.notification_shuffle_off
+            if (shuffleEnabled) R.string.notification_shuffle_on
+            else R.string.notification_shuffle_off
         )
 
         val isLoopOne = repeatMode == Player.REPEAT_MODE_ONE
-        val repeatIcon = if (isLoopOne) {
-            com.example.R.drawable.ic_repeat_one
-        } else {
-            com.example.R.drawable.ic_repeat
-        }
+        val repeatIcon = if (isLoopOne) R.drawable.ic_repeat_one else R.drawable.ic_repeat
         val repeatLabel = getString(
-            if (isLoopOne) com.example.R.string.notification_repeat_one
-            else com.example.R.string.notification_repeat_all
+            if (isLoopOne) R.string.notification_repeat_one
+            else R.string.notification_repeat_all
         )
 
-        val shuffleButton = CommandButton.Builder()
+        val shuffleButton = CommandButton.Builder(CommandButton.ICON_UNDEFINED)
             .setSessionCommand(SessionCommand(ACTION_SHUFFLE, Bundle.EMPTY))
-            .setIconResId(shuffleIcon)
+            .setCustomIconResId(shuffleIcon)
             .setDisplayName(shuffleLabel)
             .setEnabled(true)
             .build()
 
-        val repeatButton = CommandButton.Builder()
+        val repeatButton = CommandButton.Builder(CommandButton.ICON_UNDEFINED)
             .setSessionCommand(SessionCommand(ACTION_REPEAT, Bundle.EMPTY))
-            .setIconResId(repeatIcon)
+            .setCustomIconResId(repeatIcon)
             .setDisplayName(repeatLabel)
             .setEnabled(true)
             .build()
@@ -192,21 +196,162 @@ class PlaybackService : MediaSessionService() {
         session.setCustomLayout(buildCustomButtons())
     }
 
+    @OptIn(UnstableApi::class)
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val result = super.onStartCommand(intent, flags, startId)
+        mediaSession?.let { session ->
+            if (session.player.mediaItemCount > 0) {
+                onUpdateNotification(session, session.player.playWhenReady)
+            }
+        }
+        return result
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
         return mediaSession
     }
 
     override fun onDestroy() {
+        (application as? SonnetApplication)?.container?.audioPlayer?.onActivePlayerChanged = null
         observedPlayer?.removeListener(modeListener)
         observedPlayer = null
-        mediaSession?.run {
-            release()
+        mediaSession?.let { session ->
+            removeSession(session)
+            session.release()
             mediaSession = null
         }
         super.onDestroy()
     }
 
+    /**
+     * Custom Media3 notification provider that binds Sonnet's bespoke rounded iconography,
+     * places controls symmetrically ([Shuffle | Prev | Play/Pause | Next | Repeat]) with
+     * compact view centered on [Prev | Play/Pause | Next], and formats subtitle text as
+     * "Artist · Album" when album metadata is available.
+     */
+    @OptIn(UnstableApi::class)
+    private class SonnetMediaNotificationProvider(
+        private val serviceContext: Context
+    ) : DefaultMediaNotificationProvider(
+        serviceContext,
+        { NOTIFICATION_ID },
+        NOTIFICATION_CHANNEL_ID,
+        R.string.playback_channel_name
+    ) {
+        init {
+            setSmallIcon(R.drawable.ic_notification_small)
+        }
+
+        override fun getNotificationContentText(metadata: MediaMetadata): CharSequence? {
+            val artist = metadata.artist?.toString()?.trim().orEmpty()
+            val album = metadata.albumTitle?.toString()?.trim().orEmpty()
+            val hasMeaningfulAlbum = album.isNotEmpty() &&
+                !album.equals("Unknown Album", ignoreCase = true) &&
+                !album.equals(artist, ignoreCase = true)
+
+            return when {
+                artist.isNotEmpty() && hasMeaningfulAlbum -> "$artist · $album"
+                artist.isNotEmpty() -> artist
+                hasMeaningfulAlbum -> album
+                else -> super.getNotificationContentText(metadata)
+            }
+        }
+
+        override fun getMediaButtons(
+            session: MediaSession,
+            playerCommands: Player.Commands,
+            customLayout: ImmutableList<CommandButton>,
+            showPauseButton: Boolean
+        ): ImmutableList<CommandButton> {
+            val builder = ImmutableList.builder<CommandButton>()
+
+            val shuffleBtn = customLayout.firstOrNull {
+                it.sessionCommand?.customAction == ACTION_SHUFFLE
+            }
+            val repeatBtn = customLayout.firstOrNull {
+                it.sessionCommand?.customAction == ACTION_REPEAT
+            }
+
+            // Expanded slot 0: Shuffle
+            if (shuffleBtn != null) {
+                builder.add(shuffleBtn)
+            }
+
+            // Expanded slot 1 / Compact slot 0: Previous (Sonnet RewindFilled)
+            if (playerCommands.containsAny(
+                    Player.COMMAND_SEEK_TO_PREVIOUS,
+                    Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM
+                )
+            ) {
+                val prevExtras = Bundle().apply {
+                    putInt(COMMAND_KEY_COMPACT_VIEW_INDEX, 0)
+                }
+                builder.add(
+                    CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+                        .setPlayerCommand(Player.COMMAND_SEEK_TO_PREVIOUS)
+                        .setCustomIconResId(R.drawable.media3_notification_seek_to_previous)
+                        .setDisplayName(serviceContext.getString(R.string.notification_previous))
+                        .setExtras(prevExtras)
+                        .setEnabled(true)
+                        .build()
+                )
+            }
+
+            // Expanded slot 2 / Compact slot 1: Play / Pause (Sonnet PlayFilled / PauseFilled)
+            if (playerCommands.contains(Player.COMMAND_PLAY_PAUSE)) {
+                val playPauseExtras = Bundle().apply {
+                    putInt(COMMAND_KEY_COMPACT_VIEW_INDEX, 1)
+                }
+                builder.add(
+                    CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+                        .setPlayerCommand(Player.COMMAND_PLAY_PAUSE)
+                        .setCustomIconResId(
+                            if (showPauseButton) R.drawable.media3_notification_pause
+                            else R.drawable.media3_notification_play
+                        )
+                        .setDisplayName(
+                            serviceContext.getString(
+                                if (showPauseButton) R.string.notification_pause
+                                else R.string.notification_play
+                            )
+                        )
+                        .setExtras(playPauseExtras)
+                        .setEnabled(true)
+                        .build()
+                )
+            }
+
+            // Expanded slot 3 / Compact slot 2: Next (Sonnet FastForwardFilled)
+            if (playerCommands.containsAny(
+                    Player.COMMAND_SEEK_TO_NEXT,
+                    Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM
+                )
+            ) {
+                val nextExtras = Bundle().apply {
+                    putInt(COMMAND_KEY_COMPACT_VIEW_INDEX, 2)
+                }
+                builder.add(
+                    CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+                        .setPlayerCommand(Player.COMMAND_SEEK_TO_NEXT)
+                        .setCustomIconResId(R.drawable.media3_notification_seek_to_next)
+                        .setDisplayName(serviceContext.getString(R.string.notification_next))
+                        .setExtras(nextExtras)
+                        .setEnabled(true)
+                        .build()
+                )
+            }
+
+            // Expanded slot 4: Repeat
+            if (repeatBtn != null) {
+                builder.add(repeatBtn)
+            }
+
+            return builder.build()
+        }
+    }
+
     private inner class CustomCallback : MediaSession.Callback {
+        @OptIn(UnstableApi::class)
         override fun onConnect(
             session: MediaSession,
             controller: MediaSession.ControllerInfo

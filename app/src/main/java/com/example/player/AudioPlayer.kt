@@ -425,6 +425,7 @@ class AudioPlayer(
         fadeController.cancelAndRestore()
         if (requestAudioFocus()) {
             player.play()
+            startPlaybackService()
         }
     }
 
