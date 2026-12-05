@@ -14,6 +14,9 @@ import androidx.annotation.OptIn
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DataSourceBitmapLoader
+import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaConstants
@@ -21,6 +24,8 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
+import com.google.common.util.concurrent.MoreExecutors
+import java.util.concurrent.Executors
 import com.example.MainActivity
 import com.example.R
 import com.example.SonnetApplication
@@ -79,9 +84,19 @@ class PlaybackService : MediaSessionService() {
             putBoolean(MediaConstants.EXTRAS_KEY_SLOT_RESERVATION_SEEK_TO_NEXT, true)
         }
 
+        val bitmapLoader = CacheBitmapLoader(
+            DataSourceBitmapLoader(
+                MoreExecutors.listeningDecorator(Executors.newSingleThreadExecutor()),
+                DefaultDataSource.Factory(this),
+                /* options = */ null,
+                /* maximumOutputDimension = */ 512
+            )
+        )
+
         val session = MediaSession.Builder(this, navigablePlayer)
             .setSessionActivity(pendingIntent)
             .setCallback(CustomCallback())
+            .setBitmapLoader(bitmapLoader)
             .setExtras(sessionExtras)
             .build()
         mediaSession = session

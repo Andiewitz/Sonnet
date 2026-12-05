@@ -110,7 +110,6 @@ fun EqualizerBottomSheet(
     val virtualizerLevel by equalizerManager.virtualizerLevel.collectAsStateWithLifecycle()
     val bandGains by equalizerManager.bandGains.collectAsStateWithLifecycle()
     val bandFrequencies by equalizerManager.bandFrequencyLabels.collectAsStateWithLifecycle()
-    val spectrum by resolvedSpectrumFlow.collectAsStateWithLifecycle()
 
     val haptics = LocalSonnetHaptics.current
     val reducedMotion = LocalMotionSettings.current.reducedMotion
@@ -252,7 +251,7 @@ fun EqualizerBottomSheet(
             // Live Frequency Response Curve overlaid with real-time PCM FFT spectrum
             EqFrequencyResponseGraph(
                 bandGains = bandGains,
-                spectrum = spectrum,
+                spectrumFlow = resolvedSpectrumFlow,
                 enabled = isEnabled,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -421,10 +420,11 @@ fun EqualizerBottomSheet(
 @Composable
 private fun EqFrequencyResponseGraph(
     bandGains: List<Int>,
-    spectrum: SpectrumFrame,
+    spectrumFlow: StateFlow<SpectrumFrame>,
     enabled: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val spectrumState = spectrumFlow.collectAsStateWithLifecycle()
     val lineColor = if (enabled) TintBlue else TextTertiary
     val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f) }
 
@@ -465,8 +465,8 @@ private fun EqFrequencyResponseGraph(
                 pathEffect = dashEffect
             )
 
-            // Subtle live 24-band PCM FFT spectrum bars behind the EQ curve
-            val bands = spectrum.bands
+            // Subtle live 24-band PCM FFT spectrum bars behind the EQ curve (read in draw phase)
+            val bands = spectrumState.value.bands
             if (bands.isNotEmpty()) {
                 val gap = 3.dp.toPx()
                 val barW = ((w - gap * (bands.size - 1)) / bands.size).coerceAtLeast(1.5f)

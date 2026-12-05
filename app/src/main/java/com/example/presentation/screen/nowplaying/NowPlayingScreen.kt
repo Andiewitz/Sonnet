@@ -88,7 +88,6 @@ fun NowPlayingScreen(
     val repeatMode by viewModel.repeatMode.collectAsStateWithLifecycle()
     val queueTracks by viewModel.queueTracks.collectAsStateWithLifecycle()
     val isEqEnabled by appContainer.audioPlayer.equalizerManager.isEnabled.collectAsStateWithLifecycle()
-    val spectrum by appContainer.audioPlayer.spectrumFlow.collectAsStateWithLifecycle()
     val favoriteTrackIds by appContainer.userPreferencesDataStore.favoriteTrackIds
         .collectAsStateWithLifecycle(initialValue = emptySet())
     val coroutineScope = rememberCoroutineScope()
@@ -215,7 +214,7 @@ fun NowPlayingScreen(
                     NowPlayingMode.SPECTRUM -> {
                         LiveSpectrumPlayerView(
                             track = track,
-                            spectrum = spectrum,
+                            spectrumFlow = appContainer.audioPlayer.spectrumFlow,
                             isPlaying = isPlaying,
                             isLiked = isLiked,
                             artworkTint = artworkTint,

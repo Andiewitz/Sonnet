@@ -47,8 +47,9 @@ class SonnetApplication : Application(), ImageLoaderFactory {
             .memoryCachePolicy(CachePolicy.ENABLED)
             .diskCachePolicy(CachePolicy.ENABLED)
             .networkCachePolicy(CachePolicy.ENABLED)
+            .allowRgb565(true)
             .respectCacheHeaders(false)
-            .crossfade(150)
+            .crossfade(false)
             .build()
     }
 }

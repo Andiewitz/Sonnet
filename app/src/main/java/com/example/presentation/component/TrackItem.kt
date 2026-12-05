@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -36,6 +37,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -68,78 +72,88 @@ fun AnimatedEqualizerWaveIndicator(
     val reducedMotion = LocalMotionSettings.current.reducedMotion
     val freezeBars = isPaused || reducedMotion
 
-    val bar1: Float
-    val bar2: Float
-    val bar3: Float
-
     if (freezeBars) {
-        bar1 = 0.48f
-        bar2 = 0.65f
-        bar3 = 0.42f
-    } else {
-        val transition = rememberInfiniteTransition(label = "eq_wave")
-        val height1 by transition.animateFloat(
-            initialValue = 0.28f,
-            targetValue = 0.95f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(450, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-                initialStartOffset = StartOffset(0)
-            ),
-            label = "h1"
-        )
-        val height2 by transition.animateFloat(
-            initialValue = 0.30f,
-            targetValue = 1.0f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(450, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-                initialStartOffset = StartOffset(150)
-            ),
-            label = "h2"
-        )
-        val height3 by transition.animateFloat(
-            initialValue = 0.25f,
-            targetValue = 0.90f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(450, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-                initialStartOffset = StartOffset(300)
-            ),
-            label = "h3"
-        )
-        bar1 = height1
-        bar2 = height2
-        bar3 = height3
+        Canvas(modifier = modifier.size(width = 16.dp, height = 16.dp)) {
+            drawEqBars(color = color, b1 = 0.48f, b2 = 0.65f, b3 = 0.42f)
+        }
+        return
     }
 
-    Row(
-        modifier = modifier.size(width = 16.dp, height = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.Bottom
-    ) {
-        Box(
-            modifier = Modifier
-                .width(3.dp)
-                .fillMaxHeight(bar1)
-                .clip(CircleShape)
-                .background(color)
-        )
-        Box(
-            modifier = Modifier
-                .width(3.dp)
-                .fillMaxHeight(bar2)
-                .clip(CircleShape)
-                .background(color)
-        )
-        Box(
-            modifier = Modifier
-                .width(3.dp)
-                .fillMaxHeight(bar3)
-                .clip(CircleShape)
-                .background(color)
+    val transition = rememberInfiniteTransition(label = "eq_wave")
+    val bar1State = transition.animateFloat(
+        initialValue = 0.28f,
+        targetValue = 0.95f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(450, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+            initialStartOffset = StartOffset(0)
+        ),
+        label = "h1"
+    )
+    val bar2State = transition.animateFloat(
+        initialValue = 0.30f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(450, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+            initialStartOffset = StartOffset(150)
+        ),
+        label = "h2"
+    )
+    val bar3State = transition.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 0.90f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(450, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+            initialStartOffset = StartOffset(300)
+        ),
+        label = "h3"
+    )
+
+    Canvas(modifier = modifier.size(width = 16.dp, height = 16.dp)) {
+        drawEqBars(
+            color = color,
+            b1 = bar1State.value,
+            b2 = bar2State.value,
+            b3 = bar3State.value
         )
     }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawEqBars(
+    color: Color,
+    b1: Float,
+    b2: Float,
+    b3: Float
+) {
+    val barWidth = 3.dp.toPx()
+    val gap = 2.dp.toPx()
+    val radius = CornerRadius(barWidth / 2f, barWidth / 2f)
+    val totalHeight = size.height
+
+    val h1 = (totalHeight * b1).coerceAtLeast(barWidth)
+    val h2 = (totalHeight * b2).coerceAtLeast(barWidth)
+    val h3 = (totalHeight * b3).coerceAtLeast(barWidth)
+
+    drawRoundRect(
+        color = color,
+        topLeft = Offset(0f, totalHeight - h1),
+        size = Size(barWidth, h1),
+        cornerRadius = radius
+    )
+    drawRoundRect(
+        color = color,
+        topLeft = Offset(barWidth + gap, totalHeight - h2),
+        size = Size(barWidth, h2),
+        cornerRadius = radius
+    )
+    drawRoundRect(
+        color = color,
+        topLeft = Offset((barWidth + gap) * 2f, totalHeight - h3),
+        size = Size(barWidth, h3),
+        cornerRadius = radius
+    )
 }
 
 /**

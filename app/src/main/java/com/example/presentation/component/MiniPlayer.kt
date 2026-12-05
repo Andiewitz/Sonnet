@@ -12,6 +12,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -37,6 +38,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -218,25 +221,28 @@ private fun MiniPlayerStateFlowProgressBar(
     positionFlow: StateFlow<Long>,
     modifier: Modifier = Modifier
 ) {
-    val currentPosition by positionFlow.collectAsStateWithLifecycle()
-    val progress = if (durationMs > 0) (currentPosition.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
-    val animatedProgress by animateFloatAsState(
-        targetValue = progress,
-        animationSpec = tween(100, easing = LinearEasing),
-        label = "mini_player_progress"
-    )
-    Box(
+    val currentPositionState = positionFlow.collectAsStateWithLifecycle()
+    val trackColor = remember { Color.White.copy(alpha = 0.14f) }
+    val fillColor = remember { TextPrimary.copy(alpha = 0.60f) }
+
+    Canvas(
         modifier = modifier
             .fillMaxWidth()
             .height(2.dp)
-            .clip(PillShape)
-            .background(Color.White.copy(alpha = 0.14f))
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(animatedProgress)
-                .height(2.dp)
-                .background(TextPrimary.copy(alpha = 0.60f))
-        )
+        val radius = CornerRadius(size.height / 2f, size.height / 2f)
+        drawRoundRect(color = trackColor, cornerRadius = radius)
+        val fraction = if (durationMs > 0L) {
+            (currentPositionState.value.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        if (fraction > 0f) {
+            drawRoundRect(
+                color = fillColor,
+                size = Size(width = size.width * fraction, height = size.height),
+                cornerRadius = radius
+            )
+        }
     }
 }

@@ -555,7 +555,11 @@ class AudioPlayer(
                     }
                 }
 
-                delay(100L)
+                val nearCrossfadeEnd = _crossfadeEnabled.value &&
+                    dur > 4000L &&
+                    _crossfadeDurationSeconds.value > 0 &&
+                    (dur - pos) in 1..15_000L
+                delay(if (nearCrossfadeEnd) 100L else 500L)
             }
         }
     }

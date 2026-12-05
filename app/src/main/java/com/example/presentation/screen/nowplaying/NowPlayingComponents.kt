@@ -55,6 +55,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -109,6 +111,7 @@ import com.example.presentation.theme.TextSecondary
 import com.example.presentation.theme.TintBlue
 import com.example.presentation.theme.sonnetClickable
 import com.example.presentation.theme.sonnetPressScale
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.roundToInt
 
 internal enum class NowPlayingMode {
@@ -168,32 +171,11 @@ internal fun ArtworkPlayerView(
                 .graphicsLayer(scaleX = artworkScale, scaleY = artworkScale),
             contentAlignment = Alignment.Center
         ) {
-            val glowAlpha = if (reducedMotion) {
-                0.30f
-            } else {
-                val infiniteTransition = rememberInfiniteTransition(label = "ambient_glow_pulse")
-                val animatedGlowAlpha by infiniteTransition.animateFloat(
-                    initialValue = 0.20f,
-                    targetValue = if (isPlaying) 0.45f else 0.16f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(2600, easing = FastOutSlowInEasing),
-                        repeatMode = RepeatMode.Reverse
-                    ),
-                    label = "glow_alpha"
-                )
-                animatedGlowAlpha
-            }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = glowAlpha }
-                    .background(
-                        brush = Brush.radialGradient(
-                            colors = listOf(artworkTint.copy(alpha = 0.78f), Color.Transparent)
-                        ),
-                        shape = CircleShape
-                    )
+            ArtworkAmbientGlow(
+                artworkTint = artworkTint,
+                isPlaying = isPlaying,
+                reducedMotion = reducedMotion,
+                modifier = Modifier.fillMaxSize()
             )
 
             AnimatedContent(
@@ -293,9 +275,49 @@ internal fun ArtworkPlayerView(
 }
 
 @Composable
+private fun ArtworkAmbientGlow(
+    artworkTint: Color,
+    isPlaying: Boolean,
+    reducedMotion: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val glowBrush = remember(artworkTint) {
+        Brush.radialGradient(
+            colors = listOf(artworkTint.copy(alpha = 0.78f), Color.Transparent)
+        )
+    }
+
+    if (reducedMotion || !isPlaying) {
+        Box(
+            modifier = modifier
+                .graphicsLayer { alpha = if (reducedMotion) 0.30f else 0.18f }
+                .background(brush = glowBrush, shape = CircleShape)
+        )
+        return
+    }
+
+    val infiniteTransition = rememberInfiniteTransition(label = "ambient_glow_pulse")
+    val glowAlphaState = infiniteTransition.animateFloat(
+        initialValue = 0.20f,
+        targetValue = 0.45f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "glow_alpha"
+    )
+
+    Box(
+        modifier = modifier
+            .graphicsLayer { alpha = glowAlphaState.value }
+            .background(brush = glowBrush, shape = CircleShape)
+    )
+}
+
+@Composable
 internal fun LiveSpectrumPlayerView(
     track: Track?,
-    spectrum: SpectrumFrame,
+    spectrumFlow: StateFlow<SpectrumFrame>,
     isPlaying: Boolean,
     isLiked: Boolean,
     artworkTint: Color,
@@ -384,6 +406,8 @@ internal fun LiveSpectrumPlayerView(
                     .fillMaxSize()
                     .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
+                val spectrumState = spectrumFlow.collectAsStateWithLifecycle()
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -394,11 +418,9 @@ internal fun LiveSpectrumPlayerView(
                         style = MonoTextStyle.copy(fontSize = 11.sp, letterSpacing = 0.8.sp),
                         color = TextPrimary.copy(alpha = 0.68f)
                     )
-                    val rmsPct = (spectrum.rms * 100f).roundToInt().coerceIn(0, 100)
-                    Text(
-                        text = "RMS ${rmsPct}%",
-                        style = MonoTextStyle.copy(fontSize = 11.sp),
-                        color = if (isPlaying) TextPrimary.copy(alpha = 0.85f) else TextPrimary.copy(alpha = 0.45f)
+                    SpectrumRmsReadout(
+                        spectrumState = spectrumState,
+                        isPlaying = isPlaying
                     )
                 }
 
@@ -409,7 +431,7 @@ internal fun LiveSpectrumPlayerView(
                         .fillMaxWidth()
                         .weight(1f)
                 ) {
-                    val bands = spectrum.bands
+                    val bands = spectrumState.value.bands
                     val count = bands.size.coerceAtLeast(1)
                     val gap = 4.dp.toPx()
                     val barW = ((size.width - gap * (count - 1)) / count).coerceAtLeast(2f)
@@ -922,42 +944,53 @@ internal fun PlayerActionPills(
 }
 
 @Composable
+private fun SpectrumRmsReadout(
+    spectrumState: State<SpectrumFrame>,
+    isPlaying: Boolean
+) {
+    val rmsPct by remember(spectrumState) {
+        derivedStateOf { (spectrumState.value.rms * 100f).roundToInt().coerceIn(0, 100) }
+    }
+    Text(
+        text = "RMS ${rmsPct}%",
+        style = MonoTextStyle.copy(fontSize = 11.sp),
+        color = if (isPlaying) TextPrimary.copy(alpha = 0.85f) else TextPrimary.copy(alpha = 0.45f)
+    )
+}
+
+@Composable
 internal fun AppleMusicScrubber(
     duration: Long,
     viewModel: NowPlayingViewModel
 ) {
     val haptics = LocalSonnetHaptics.current
     val reducedMotion = LocalMotionSettings.current.reducedMotion
-    val currentPosition by viewModel.currentPosition.collectAsStateWithLifecycle()
+    val currentPositionState = viewModel.currentPosition.collectAsStateWithLifecycle()
     val safeDuration = duration.coerceAtLeast(1L)
-    val playbackFraction = (currentPosition.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
 
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubFraction by remember { mutableFloatStateOf(0f) }
     var lastHapticBucket by remember { mutableIntStateOf(-1) }
 
-    val animatedPlaybackFraction by animateFloatAsState(
-        targetValue = playbackFraction,
-        animationSpec = tween(120, easing = LinearEasing),
-        label = "scrubber_progress"
-    )
-
-    val displayedProgress = (if (isScrubbing) scrubFraction else animatedPlaybackFraction).coerceIn(0f, 1f)
-    val thumbSize by animateDpAsState(
+    val thumbSizeState = animateDpAsState(
         targetValue = if (isScrubbing) 14.dp else 0.dp,
         animationSpec = if (reducedMotion) SonnetMotion.reducedFadeTween() else SonnetMotion.pressSpring(),
         label = "scrubber_thumb_size"
     )
-    val haloSize by animateDpAsState(
+    val haloSizeState = animateDpAsState(
         targetValue = if (!reducedMotion && isScrubbing) 26.dp else 0.dp,
         animationSpec = SonnetMotion.pressSpring(),
         label = "scrubber_halo_size"
     )
-    val trackHeight by animateDpAsState(
+    val trackHeightState = animateDpAsState(
         targetValue = if (!reducedMotion && isScrubbing) 8.dp else 6.dp,
         animationSpec = if (reducedMotion) SonnetMotion.reducedFadeTween() else SonnetMotion.pressSpring(),
         label = "scrubber_track_height"
     )
+
+    val trackBgColor = remember { TextPrimary.copy(alpha = 0.24f) }
+    val trackFillColor = remember { TextPrimary.copy(alpha = 0.88f) }
+    val haloColor = remember { TextPrimary.copy(alpha = 0.22f) }
 
     fun handleScrubBucketHaptic(fraction: Float) {
         val bucket = (fraction * 20f).roundToInt().coerceIn(0, 20)
@@ -974,7 +1007,7 @@ internal fun AppleMusicScrubber(
     }
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        BoxWithConstraints(
+        Canvas(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(34.dp)
@@ -1010,56 +1043,64 @@ internal fun AppleMusicScrubber(
                             handleScrubBucketHaptic(next)
                         }
                     )
-                },
-            contentAlignment = Alignment.CenterStart
+                }
         ) {
-            val density = LocalDensity.current
-            val widthPx = with(density) { maxWidth.toPx() }
-            val thumbSizePx = with(density) { thumbSize.toPx() }
-            val haloSizePx = with(density) { haloSize.toPx() }
-            val thumbOffsetPx = (displayedProgress * widthPx - thumbSizePx / 2f)
-                .coerceIn(0f, (widthPx - thumbSizePx).coerceAtLeast(0f))
-            val haloOffsetPx = (displayedProgress * widthPx - haloSizePx / 2f)
-                .coerceIn(0f, (widthPx - haloSizePx).coerceAtLeast(0f))
+            val widthPx = size.width
+            val centerY = size.height / 2f
+            val trackH = trackHeightState.value.toPx()
+            val trackTop = centerY - trackH / 2f
+            val corner = CornerRadius(trackH / 2f, trackH / 2f)
+            val progress = if (isScrubbing) {
+                scrubFraction.coerceIn(0f, 1f)
+            } else {
+                (currentPositionState.value.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+            }
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(trackHeight)
-                    .clip(PillShape)
-                    .background(TextPrimary.copy(alpha = 0.24f))
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(displayedProgress)
-                        .height(trackHeight)
-                        .clip(PillShape)
-                        .background(TextPrimary.copy(alpha = 0.88f))
+            drawRoundRect(
+                color = trackBgColor,
+                topLeft = Offset(0f, trackTop),
+                size = Size(widthPx, trackH),
+                cornerRadius = corner
+            )
+
+            val fillW = widthPx * progress
+            if (fillW > 0f) {
+                drawRoundRect(
+                    color = trackFillColor,
+                    topLeft = Offset(0f, trackTop),
+                    size = Size(fillW, trackH),
+                    cornerRadius = corner
                 )
             }
 
-            if (haloSize > 0.dp) {
-                Box(
-                    modifier = Modifier
-                        .offset { IntOffset(haloOffsetPx.roundToInt(), 0) }
-                        .size(haloSize)
-                        .clip(CircleShape)
-                        .background(TextPrimary.copy(alpha = 0.22f))
+            val haloRadius = haloSizeState.value.toPx() / 2f
+            if (haloRadius > 0f) {
+                val cx = (progress * widthPx).coerceIn(haloRadius, (widthPx - haloRadius).coerceAtLeast(haloRadius))
+                drawCircle(
+                    color = haloColor,
+                    radius = haloRadius,
+                    center = Offset(cx, centerY)
                 )
             }
 
-            if (thumbSize > 0.dp) {
-                Box(
-                    modifier = Modifier
-                        .offset { IntOffset(thumbOffsetPx.roundToInt(), 0) }
-                        .size(thumbSize)
-                        .clip(CircleShape)
-                        .background(TextPrimary)
+            val thumbRadius = thumbSizeState.value.toPx() / 2f
+            if (thumbRadius > 0f) {
+                val cx = (progress * widthPx).coerceIn(thumbRadius, (widthPx - thumbRadius).coerceAtLeast(thumbRadius))
+                drawCircle(
+                    color = TextPrimary,
+                    radius = thumbRadius,
+                    center = Offset(cx, centerY)
                 )
             }
         }
 
-        val displayMs = if (isScrubbing) (scrubFraction * safeDuration).toLong() else currentPosition
+        val displaySeconds by remember(safeDuration, currentPositionState) {
+            derivedStateOf {
+                val ms = if (isScrubbing) (scrubFraction * safeDuration).toLong() else currentPositionState.value
+                (ms.coerceIn(0L, safeDuration)) / 1000L
+            }
+        }
+        val displayMs = displaySeconds * 1000L
         val remainingMs = (safeDuration - displayMs).coerceAtLeast(0L)
 
         Row(
