@@ -48,8 +48,6 @@ import com.example.SonnetApplication
 import com.example.presentation.component.AddToPlaylistDialog
 import com.example.presentation.component.EqualizerBottomSheet
 import com.example.presentation.component.TrackActionSheet
-import com.example.presentation.component.TrackNotesAndLinerSheet
-import kotlinx.coroutines.flow.flowOf
 import com.example.presentation.theme.BgPrimary
 import com.example.presentation.theme.LocalMotionSettings
 import com.example.presentation.theme.Radius5
@@ -93,11 +91,6 @@ fun NowPlayingScreen(
     val spectrum by appContainer.audioPlayer.spectrumFlow.collectAsStateWithLifecycle()
     val favoriteTrackIds by appContainer.userPreferencesDataStore.favoriteTrackIds
         .collectAsStateWithLifecycle(initialValue = emptySet())
-    val activeTrackNote by remember(track?.id) {
-        val id = track?.id
-        if (id != null) appContainer.trackNoteDao.observeNote(id) else flowOf(null)
-    }.collectAsStateWithLifecycle(initialValue = null)
-    val hasTrackNote = !activeTrackNote?.note.isNullOrBlank() || !activeTrackNote?.aiLinerNotes.isNullOrBlank()
     val coroutineScope = rememberCoroutineScope()
 
     var activeMode by rememberSaveable { mutableStateOf(NowPlayingMode.ARTWORK) }
@@ -106,7 +99,6 @@ fun NowPlayingScreen(
     var showTrackActions by remember { mutableStateOf(false) }
     var showAddToPlaylistDialog by remember { mutableStateOf(false) }
     var showEqualizer by remember { mutableStateOf(false) }
-    var showNotesSheet by remember { mutableStateOf(false) }
 
     BackHandler(enabled = activeMode != NowPlayingMode.ARTWORK) {
         activeMode = NowPlayingMode.ARTWORK
@@ -277,8 +269,6 @@ fun NowPlayingScreen(
             BottomUtilityRow(
                 isEqEnabled = isEqEnabled,
                 activeMode = activeMode,
-                hasTrackNote = hasTrackNote,
-                onNotesClick = { if (track != null) showNotesSheet = true },
                 onEqualizerClick = { showEqualizer = true },
                 onSpectrumToggleClick = {
                     activeMode = if (activeMode == NowPlayingMode.SPECTRUM) {
@@ -323,13 +313,6 @@ fun NowPlayingScreen(
             equalizerManager = appContainer.audioPlayer.equalizerManager,
             onDismiss = { showEqualizer = false },
             spectrumFlow = appContainer.audioPlayer.spectrumFlow
-        )
-    }
-
-    if (showNotesSheet && track != null) {
-        TrackNotesAndLinerSheet(
-            track = track!!,
-            onDismiss = { showNotesSheet = false }
         )
     }
 }

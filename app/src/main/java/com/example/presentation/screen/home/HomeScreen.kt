@@ -174,7 +174,10 @@ fun HomeScreen(navController: NavController) {
                                 )
                             }
 
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 val insightsInteraction = remember { MutableInteractionSource() }
                                 IconButton(
                                     onClick = {

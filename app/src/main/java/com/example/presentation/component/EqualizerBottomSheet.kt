@@ -247,7 +247,7 @@ fun EqualizerBottomSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             // Live Frequency Response Curve overlaid with real-time PCM FFT spectrum
             EqFrequencyResponseGraph(
@@ -259,7 +259,7 @@ fun EqualizerBottomSheet(
                     .testTag("eq_response_graph")
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),

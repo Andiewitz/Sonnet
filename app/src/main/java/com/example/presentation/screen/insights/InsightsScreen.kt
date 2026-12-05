@@ -53,13 +53,10 @@ import androidx.navigation.NavController
 import com.example.R
 import com.example.SonnetApplication
 import com.example.domain.analytics.ListeningInsightsAggregator
-import com.example.domain.model.Track
 import com.example.presentation.component.AlbumArt
-import com.example.presentation.component.TrackNotesAndLinerSheet
 import com.example.presentation.theme.BgPrimary
 import com.example.presentation.theme.LocalSonnetHaptics
 import com.example.presentation.theme.MonoTextStyle
-import com.example.presentation.theme.PillShape
 import com.example.presentation.theme.Radius2
 import com.example.presentation.theme.Radius4
 import com.example.presentation.theme.SeparatorColor
@@ -74,8 +71,6 @@ import com.example.presentation.theme.TextTertiary
 import com.example.presentation.theme.TintBlue
 import com.example.presentation.theme.sonnetClickable
 import com.example.presentation.theme.sonnetPressScale
-import java.text.DateFormat
-import java.util.Date
 
 @Composable
 fun InsightsScreen(navController: NavController) {
@@ -91,16 +86,9 @@ fun InsightsScreen(navController: NavController) {
         appContainer.getAllTracksUseCase()
     }.collectAsStateWithLifecycle(initialValue = emptyList())
 
-    val journalEntries by remember {
-        appContainer.trackNoteDao.observeAllJournalEntries()
-    }.collectAsStateWithLifecycle(initialValue = emptyList())
-
     val insights = remember(allHistory, allTracks) {
         ListeningInsightsAggregator.compute(allHistory, allTracks)
     }
-    val trackById = remember(allTracks) { allTracks.associateBy { it.id } }
-
-    var editingNoteTrack by remember { mutableStateOf<Track?>(null) }
 
     Scaffold(
         containerColor = BgPrimary,
@@ -407,131 +395,8 @@ fun InsightsScreen(navController: NavController) {
                         }
                     }
                 }
-
-                // Personal Music Journal Entries
-                item {
-                    Spacer(modifier = Modifier.height(24.dp))
-                    SectionHeading(stringResource(R.string.insights_journal_title))
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    val resolvedEntries = journalEntries.mapNotNull { entry ->
-                        trackById[entry.trackId]?.let { it to entry }
-                    }
-
-                    if (resolvedEntries.isEmpty()) {
-                        Surface(
-                            color = Surface1,
-                            shape = RoundedCornerShape(Radius4),
-                            border = BorderStroke(1.dp, SeparatorColor),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
-                        ) {
-                            Column(modifier = Modifier.padding(18.dp)) {
-                                Text(
-                                    text = stringResource(R.string.insights_journal_empty_title),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = TextPrimary
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = stringResource(R.string.insights_journal_empty_body),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = TextSecondary
-                                )
-                            }
-                        }
-                    } else {
-                        val dateFormatter = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            resolvedEntries.forEach { (track, entry) ->
-                                Surface(
-                                    color = Surface1,
-                                    shape = RoundedCornerShape(Radius4),
-                                    border = BorderStroke(1.dp, SeparatorColor),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .sonnetClickable(scaleDown = 0.985f, hapticType = SonnetHapticType.TAP) {
-                                            editingNoteTrack = track
-                                        }
-                                ) {
-                                    Column(modifier = Modifier.padding(14.dp)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            AlbumArt(
-                                                uri = track.albumArtUri,
-                                                modifier = Modifier
-                                                    .size(38.dp)
-                                                    .clip(RoundedCornerShape(Radius2))
-                                            )
-                                            Spacer(modifier = Modifier.width(12.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = track.title,
-                                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                                    color = TextPrimary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Text(
-                                                    text = track.artist,
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    color = TextSecondary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                            if (!entry.moodTag.isNullOrBlank()) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .clip(PillShape)
-                                                        .background(Surface2)
-                                                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                                                ) {
-                                                    Text(
-                                                        text = entry.moodTag,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = TintBlue
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        Spacer(modifier = Modifier.height(10.dp))
-                                        Text(
-                                            text = entry.note,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = TextPrimary,
-                                            maxLines = 4,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        if (entry.updatedAt > 0L) {
-                                            Spacer(modifier = Modifier.height(6.dp))
-                                            Text(
-                                                text = dateFormatter.format(Date(entry.updatedAt)),
-                                                style = MonoTextStyle.copy(fontSize = 11.sp),
-                                                color = TextTertiary
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
-    }
-
-    editingNoteTrack?.let { track ->
-        TrackNotesAndLinerSheet(
-            track = track,
-            initialTab = 1,
-            onDismiss = { editingNoteTrack = null }
-        )
     }
 }
 

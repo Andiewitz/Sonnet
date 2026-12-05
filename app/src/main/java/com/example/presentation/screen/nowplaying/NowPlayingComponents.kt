@@ -1191,8 +1191,6 @@ internal fun AppleMusicTransportRow(
 internal fun BottomUtilityRow(
     isEqEnabled: Boolean,
     activeMode: NowPlayingMode,
-    hasTrackNote: Boolean,
-    onNotesClick: () -> Unit,
     onEqualizerClick: () -> Unit,
     onSpectrumToggleClick: () -> Unit,
     onQueueToggleClick: () -> Unit
@@ -1200,7 +1198,6 @@ internal fun BottomUtilityRow(
     val haptics = LocalSonnetHaptics.current
     val reducedMotion = LocalMotionSettings.current.reducedMotion
 
-    val notesInteraction = remember { MutableInteractionSource() }
     val eqInteraction = remember { MutableInteractionSource() }
     val spectrumInteraction = remember { MutableInteractionSource() }
     val queueInteraction = remember { MutableInteractionSource() }
@@ -1231,52 +1228,18 @@ internal fun BottomUtilityRow(
     )
 
     Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(36.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // 1. Liner Notes & Personal Journal Sheet
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .sonnetPressScale(notesInteraction, scaleDown = 0.88f)
-                .clip(CircleShape)
-                .clickable(
-                    interactionSource = notesInteraction,
-                    indication = ripple(bounded = true),
-                    onClick = {
-                        haptics.tap()
-                        onNotesClick()
-                    }
-                )
-                .testTag("now_playing_notes_button"),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(
-                    imageVector = SonnetIcons.NoteEdit,
-                    contentDescription = "Liner notes and journal",
-                    tint = if (hasTrackNote) TextPrimary else TextPrimary.copy(alpha = 0.72f),
-                    modifier = Modifier.size(21.dp)
-                )
-                if (hasTrackNote) {
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(4.dp)
-                            .clip(CircleShape)
-                            .background(TintBlue)
-                    )
-                }
-            }
-        }
-
-        // 2. Equalizer utility icon + subtle active dot
+        // 1. Equalizer utility icon + subtle active dot
         Box(
             modifier = Modifier
                 .size(48.dp)
                 .sonnetPressScale(eqInteraction, scaleDown = 0.88f)
-                .clip(CircleShape)
+                .clip(RoundedCornerShape(Radius3))
                 .clickable(
                     interactionSource = eqInteraction,
                     indication = ripple(bounded = true),
@@ -1288,15 +1251,18 @@ internal fun BottomUtilityRow(
                 .testTag("now_playing_eq_button"),
             contentAlignment = Alignment.Center
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                modifier = Modifier.size(width = 40.dp, height = 32.dp),
+                contentAlignment = Alignment.Center
+            ) {
                 EqualizerIcon(
                     tint = if (isEqEnabled) TextPrimary else TextPrimary.copy(alpha = 0.72f),
                     size = 21.dp
                 )
                 if (isEqEnabled) {
-                    Spacer(modifier = Modifier.height(3.dp))
                     Box(
                         modifier = Modifier
+                            .align(Alignment.BottomCenter)
                             .size(4.dp)
                             .clip(CircleShape)
                             .background(TintBlue)
@@ -1305,7 +1271,7 @@ internal fun BottomUtilityRow(
             }
         }
 
-        // 3. Live PCM FFT Spectrum mode toggle pill
+        // 2. Live PCM FFT Spectrum mode toggle pill
         Box(
             modifier = Modifier
                 .size(48.dp)
@@ -1338,7 +1304,7 @@ internal fun BottomUtilityRow(
             }
         }
 
-        // 4. Queue mode toggle pill
+        // 3. Queue mode toggle pill
         Box(
             modifier = Modifier
                 .size(48.dp)
