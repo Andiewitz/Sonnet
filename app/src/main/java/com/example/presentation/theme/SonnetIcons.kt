@@ -399,4 +399,8 @@ object SonnetIcons {
     val PlayNext: ImageVector get() = SonnetActionIcons.PlayNext
     val AddToQueue: ImageVector get() = SonnetActionIcons.AddToQueue
     val Trash: ImageVector get() = SonnetActionIcons.Trash
+    val Sparkles: ImageVector get() = SonnetActionIcons.Sparkles
+    val ChartBar: ImageVector get() = SonnetActionIcons.ChartBar
+    val Waveform: ImageVector get() = SonnetActionIcons.Waveform
+    val NoteEdit: ImageVector get() = SonnetActionIcons.NoteEdit
 }

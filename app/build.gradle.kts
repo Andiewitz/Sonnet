@@ -102,6 +102,7 @@ dependencies {
   implementation(libs.coil.compose)
   implementation(libs.converter.moshi)
   implementation(libs.firebase.ai)
+  implementation(libs.firebase.appcheck.debug)
   implementation(libs.firebase.appcheck.recaptcha)
   implementation(libs.androidx.palette)
   implementation(libs.media3.exoplayer)

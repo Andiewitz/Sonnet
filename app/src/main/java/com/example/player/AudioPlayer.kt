@@ -9,14 +9,20 @@ import android.media.audiofx.LoudnessEnhancer
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
+import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import com.example.data.datastore.UserPreferencesDataStore
 import com.example.domain.model.Track
 import kotlinx.coroutines.CoroutineScope
@@ -45,8 +51,26 @@ class AudioPlayer(
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var isNormalizeVolume = false
 
+    private val spectrumProcessor = SpectrumAudioProcessor()
+    val spectrumFlow: StateFlow<SpectrumFrame> = spectrumProcessor.spectrumFlow
+
+    @OptIn(UnstableApi::class)
+    private val renderersFactory = object : DefaultRenderersFactory(context) {
+        override fun buildAudioSink(
+            context: Context,
+            enableFloatOutput: Boolean,
+            enableAudioTrackPlaybackParams: Boolean
+        ): AudioSink {
+            return DefaultAudioSink.Builder(context)
+                .setEnableFloatOutput(false) // keep 16-bit PCM for SpectrumAudioProcessor tap
+                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                .setAudioProcessors(arrayOf(spectrumProcessor))
+                .build()
+        }
+    }
+
     // Single ExoPlayer instance guarantees two songs can never play simultaneously
-    val player: ExoPlayer = ExoPlayer.Builder(context)
+    val player: ExoPlayer = ExoPlayer.Builder(context, renderersFactory)
         .setAudioAttributes(
             androidx.media3.common.AudioAttributes.Builder()
                 .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
@@ -148,6 +172,40 @@ class AudioPlayer(
 
     private var progressJob: Job? = null
     var onTrackPlayed: ((Long) -> Unit)? = null
+    var onListeningSessionFinished: ((trackId: Long, listenedMs: Long, completed: Boolean) -> Unit)? = null
+
+    private var activeSessionTrackId: Long? = null
+    private var activeSessionAccumulatedMs: Long = 0L
+    private var activeSessionPlayStartElapsedMs: Long? = null
+    private var activeSessionTrackDurationMs: Long = 0L
+
+    private fun startOrResumeSessionClock() {
+        if (activeSessionTrackId != null && activeSessionPlayStartElapsedMs == null) {
+            activeSessionPlayStartElapsedMs = SystemClock.elapsedRealtime()
+        }
+    }
+
+    private fun pauseSessionClock() {
+        val start = activeSessionPlayStartElapsedMs ?: return
+        val delta = (SystemClock.elapsedRealtime() - start).coerceAtLeast(0L)
+        activeSessionAccumulatedMs += delta
+        activeSessionPlayStartElapsedMs = null
+    }
+
+    private fun flushListeningSession(forceCompleted: Boolean = false) {
+        pauseSessionClock()
+        val trackId = activeSessionTrackId ?: return
+        val listened = activeSessionAccumulatedMs
+        val duration = activeSessionTrackDurationMs
+        activeSessionTrackId = null
+        activeSessionAccumulatedMs = 0L
+        activeSessionTrackDurationMs = 0L
+
+        if (listened >= 1_500L) {
+            val completed = forceCompleted || (duration > 0L && listened >= (duration * 0.75f).toLong())
+            onListeningSessionFinished?.invoke(trackId, listened, completed)
+        }
+    }
 
     init {
         setupPlayer()
@@ -196,6 +254,8 @@ class AudioPlayer(
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) {
+                    flushListeningSession(forceCompleted = true)
+                    spectrumProcessor.resetSpectrum()
                     if (!fadeController.isTransitioning.value) {
                         skipToNext(useTransition = true)
                     }
@@ -217,6 +277,7 @@ class AudioPlayer(
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _isPlaying.value = isPlaying
                 if (isPlaying) {
+                    startOrResumeSessionClock()
                     val sessionId = player.audioSessionId
                     if (sessionId != C.AUDIO_SESSION_ID_UNSET && sessionId > 0) {
                         equalizerManager.ensureSessionBound(sessionId)
@@ -224,6 +285,8 @@ class AudioPlayer(
                     startPlaybackService()
                     startProgressTracker()
                 } else {
+                    pauseSessionClock()
+                    spectrumProcessor.resetSpectrum()
                     stopProgressTracker()
                 }
             }
@@ -231,6 +294,8 @@ class AudioPlayer(
             override fun onPlayerError(error: PlaybackException) {
                 Log.e("AudioPlayer", "Playback error: ${error.message}", error)
                 fadeController.cancelAndRestore()
+                pauseSessionClock()
+                spectrumProcessor.resetSpectrum()
                 _isPlaying.value = false
                 stopProgressTracker()
             }
@@ -333,6 +398,12 @@ class AudioPlayer(
         } catch (e: Exception) {
             Log.e("AudioPlayer", "Error loading media: ${e.message}", e)
         }
+
+        flushListeningSession(forceCompleted = false)
+        activeSessionTrackId = track.id
+        activeSessionTrackDurationMs = track.durationMs
+        activeSessionAccumulatedMs = 0L
+        activeSessionPlayStartElapsedMs = SystemClock.elapsedRealtime()
 
         _currentTrack.value = track
         _currentPosition.value = 0L
@@ -532,6 +603,8 @@ class AudioPlayer(
     }
 
     fun release() {
+        flushListeningSession(forceCompleted = false)
+        spectrumProcessor.resetSpectrum()
         stopProgressTracker()
         fadeController.cancelAndRestore()
         equalizerManager.release()

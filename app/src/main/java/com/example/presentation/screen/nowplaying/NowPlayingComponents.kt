@@ -20,6 +20,8 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -93,6 +95,14 @@ import com.example.presentation.theme.Radius4
 import com.example.presentation.theme.SonnetHapticType
 import com.example.presentation.theme.SonnetIcons
 import com.example.presentation.theme.SonnetMotion
+import androidx.compose.material3.Surface
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import com.example.player.SpectrumFrame
+import com.example.presentation.theme.Radius3
+import com.example.presentation.theme.SeparatorColor
+import com.example.presentation.theme.Surface1
 import com.example.presentation.theme.Surface2
 import com.example.presentation.theme.TextPrimary
 import com.example.presentation.theme.TextSecondary
@@ -101,9 +111,15 @@ import com.example.presentation.theme.sonnetClickable
 import com.example.presentation.theme.sonnetPressScale
 import kotlin.math.roundToInt
 
+internal enum class NowPlayingMode {
+    ARTWORK,
+    SPECTRUM,
+    QUEUE
+}
+
 private val PlayerPillGlass = Color.White.copy(alpha = 0.16f)
 private val PlayerPillActive = Color.White.copy(alpha = 0.90f)
-private val PlayerOnActiveDark = Color(0xFF1C1C1E)
+private val PlayerOnActiveDark = Surface1
 
 @Composable
 internal fun ArtworkPlayerView(
@@ -203,11 +219,11 @@ internal fun ArtworkPlayerView(
                         .fillMaxSize()
                         .shadow(
                             elevation = 28.dp,
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(Radius4),
                             ambientColor = ArtShadow,
                             spotColor = ArtShadow
                         )
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(Radius4))
                 )
             }
         }
@@ -273,6 +289,192 @@ internal fun ArtworkPlayerView(
         }
 
         Spacer(modifier = Modifier.height(18.dp))
+    }
+}
+
+@Composable
+internal fun LiveSpectrumPlayerView(
+    track: Track?,
+    spectrum: SpectrumFrame,
+    isPlaying: Boolean,
+    isLiked: Boolean,
+    artworkTint: Color,
+    onToggleLike: () -> Unit,
+    onMoreClick: () -> Unit,
+    onVerticalDrag: (Float) -> Unit,
+    onVerticalDragEnd: () -> Unit,
+    onVerticalDragCancel: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                detectVerticalDragGestures(
+                    onVerticalDrag = { change, dragAmount ->
+                        change.consume()
+                        onVerticalDrag(dragAmount)
+                    },
+                    onDragEnd = onVerticalDragEnd,
+                    onDragCancel = onVerticalDragCancel
+                )
+            }
+    ) {
+        // Compact Track Header matching QueuePlayerView
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp, bottom = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AlbumArt(
+                uri = track?.albumArtUri,
+                modifier = Modifier
+                    .size(48.dp)
+                    .shadow(8.dp, RoundedCornerShape(Radius2), ambientColor = ArtShadow, spotColor = ArtShadow)
+                    .clip(RoundedCornerShape(Radius2))
+            )
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
+            ) {
+                Text(
+                    text = track?.title ?: "Unknown Track",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = track?.artist ?: "Unknown Artist",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextPrimary.copy(alpha = 0.70f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            PlayerActionPills(
+                isLiked = isLiked,
+                hasTrack = track != null,
+                onToggleLike = onToggleLike,
+                onMoreClick = onMoreClick
+            )
+        }
+
+        Spacer(modifier = Modifier.weight(0.35f))
+
+        // Live 24-Band Logarithmic PCM FFT Card
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(260.dp)
+                .testTag("now_playing_spectrum_canvas"),
+            color = Color.Black.copy(alpha = 0.28f),
+            shape = RoundedCornerShape(Radius4),
+            border = BorderStroke(1.dp, SeparatorColor)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isPlaying) "LIVE PCM FFT" else "PAUSED",
+                        style = MonoTextStyle.copy(fontSize = 11.sp, letterSpacing = 0.8.sp),
+                        color = TextPrimary.copy(alpha = 0.68f)
+                    )
+                    val rmsPct = (spectrum.rms * 100f).roundToInt().coerceIn(0, 100)
+                    Text(
+                        text = "RMS ${rmsPct}%",
+                        style = MonoTextStyle.copy(fontSize = 11.sp),
+                        color = if (isPlaying) TextPrimary.copy(alpha = 0.85f) else TextPrimary.copy(alpha = 0.45f)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                ) {
+                    val bands = spectrum.bands
+                    val count = bands.size.coerceAtLeast(1)
+                    val gap = 4.dp.toPx()
+                    val barW = ((size.width - gap * (count - 1)) / count).coerceAtLeast(2f)
+                    val corner = CornerRadius(barW / 2f, barW / 2f)
+                    val midY = size.height * 0.66f
+                    val maxUp = midY - 4.dp.toPx()
+                    val maxDown = (size.height - midY - 4.dp.toPx()).coerceAtLeast(0f)
+
+                    // Subtle horizon line
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.12f),
+                        start = Offset(0f, midY),
+                        end = Offset(size.width, midY),
+                        strokeWidth = 1.dp.toPx()
+                    )
+
+                    for (i in 0 until count) {
+                        val mag = bands[i].coerceIn(0f, 1f)
+                        val x = i * (barW + gap)
+                        val upH = (mag * maxUp).coerceAtLeast(3.dp.toPx())
+                        val downH = (mag * maxDown * 0.55f).coerceAtLeast(1.5.dp.toPx())
+
+                        // Primary upward magnitude bar
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.94f),
+                                    TintBlue.copy(alpha = 0.85f)
+                                ),
+                                startY = midY - upH,
+                                endY = midY
+                            ),
+                            topLeft = Offset(x, midY - upH),
+                            size = Size(barW, upH),
+                            cornerRadius = corner
+                        )
+
+                        // Soft mirrored reflection below horizon
+                        drawRoundRect(
+                            color = Color.White.copy(alpha = 0.14f + mag * 0.16f),
+                            topLeft = Offset(x, midY + 2.dp.toPx()),
+                            size = Size(barW, downH),
+                            cornerRadius = corner
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    listOf("40 Hz", "250 Hz", "1 kHz", "4 kHz", "16 kHz").forEach { tick ->
+                        Text(
+                            text = tick,
+                            style = MonoTextStyle.copy(fontSize = 10.sp),
+                            color = TextPrimary.copy(alpha = 0.48f)
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.weight(0.65f))
     }
 }
 
@@ -988,15 +1190,34 @@ internal fun AppleMusicTransportRow(
 @Composable
 internal fun BottomUtilityRow(
     isEqEnabled: Boolean,
-    isQueueVisible: Boolean,
+    activeMode: NowPlayingMode,
+    hasTrackNote: Boolean,
+    onNotesClick: () -> Unit,
     onEqualizerClick: () -> Unit,
+    onSpectrumToggleClick: () -> Unit,
     onQueueToggleClick: () -> Unit
 ) {
     val haptics = LocalSonnetHaptics.current
     val reducedMotion = LocalMotionSettings.current.reducedMotion
 
+    val notesInteraction = remember { MutableInteractionSource() }
     val eqInteraction = remember { MutableInteractionSource() }
+    val spectrumInteraction = remember { MutableInteractionSource() }
     val queueInteraction = remember { MutableInteractionSource() }
+
+    val isSpectrumVisible = activeMode == NowPlayingMode.SPECTRUM
+    val isQueueVisible = activeMode == NowPlayingMode.QUEUE
+
+    val spectrumPillBg by animateColorAsState(
+        targetValue = if (isSpectrumVisible) PlayerPillActive else Color.Transparent,
+        animationSpec = if (reducedMotion) SonnetMotion.reducedFadeTween() else SonnetMotion.stateTween(),
+        label = "spectrum_utility_bg"
+    )
+    val spectrumIconTint by animateColorAsState(
+        targetValue = if (isSpectrumVisible) PlayerOnActiveDark else TextPrimary.copy(alpha = 0.72f),
+        animationSpec = if (reducedMotion) SonnetMotion.reducedFadeTween() else SonnetMotion.stateTween(),
+        label = "spectrum_utility_tint"
+    )
 
     val queuePillBg by animateColorAsState(
         targetValue = if (isQueueVisible) PlayerPillActive else Color.Transparent,
@@ -1014,7 +1235,43 @@ internal fun BottomUtilityRow(
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Left: Equalizer utility icon + subtle active dot
+        // 1. Liner Notes & Personal Journal Sheet
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .sonnetPressScale(notesInteraction, scaleDown = 0.88f)
+                .clip(CircleShape)
+                .clickable(
+                    interactionSource = notesInteraction,
+                    indication = ripple(bounded = true),
+                    onClick = {
+                        haptics.tap()
+                        onNotesClick()
+                    }
+                )
+                .testTag("now_playing_notes_button"),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(
+                    imageVector = SonnetIcons.NoteEdit,
+                    contentDescription = "Liner notes and journal",
+                    tint = if (hasTrackNote) TextPrimary else TextPrimary.copy(alpha = 0.72f),
+                    modifier = Modifier.size(21.dp)
+                )
+                if (hasTrackNote) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(4.dp)
+                            .clip(CircleShape)
+                            .background(TintBlue)
+                    )
+                }
+            }
+        }
+
+        // 2. Equalizer utility icon + subtle active dot
         Box(
             modifier = Modifier
                 .size(48.dp)
@@ -1048,12 +1305,45 @@ internal fun BottomUtilityRow(
             }
         }
 
-        // Right: Queue mode toggle pill
+        // 3. Live PCM FFT Spectrum mode toggle pill
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .sonnetPressScale(spectrumInteraction, scaleDown = 0.88f)
+                .clip(RoundedCornerShape(Radius3))
+                .clickable(
+                    interactionSource = spectrumInteraction,
+                    indication = ripple(bounded = true),
+                    onClick = {
+                        haptics.tap()
+                        onSpectrumToggleClick()
+                    }
+                )
+                .testTag("now_playing_spectrum_toggle"),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(width = 40.dp, height = 32.dp)
+                    .clip(RoundedCornerShape(Radius3))
+                    .background(spectrumPillBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = SonnetIcons.Waveform,
+                    contentDescription = if (isSpectrumVisible) "Show Artwork" else "Show Live Spectrum",
+                    tint = spectrumIconTint,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+        }
+
+        // 4. Queue mode toggle pill
         Box(
             modifier = Modifier
                 .size(48.dp)
                 .sonnetPressScale(queueInteraction, scaleDown = 0.88f)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(Radius3))
                 .clickable(
                     interactionSource = queueInteraction,
                     indication = ripple(bounded = true),
@@ -1068,7 +1358,7 @@ internal fun BottomUtilityRow(
             Box(
                 modifier = Modifier
                     .size(width = 40.dp, height = 32.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(Radius3))
                     .background(queuePillBg),
                 contentAlignment = Alignment.Center
             ) {

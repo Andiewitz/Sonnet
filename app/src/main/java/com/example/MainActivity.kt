@@ -37,9 +37,11 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.ai.configureAppCheck
 import com.example.presentation.screen.album.AlbumDetailScreen
 import com.example.presentation.screen.artist.ArtistDetailScreen
 import com.example.presentation.screen.home.HomeScreen
+import com.example.presentation.screen.insights.InsightsScreen
 import com.example.presentation.screen.library.LibraryScreen
 import com.example.presentation.screen.nowplaying.NowPlayingScreen
 import com.example.presentation.screen.playlist.PlaylistDetailScreen
@@ -86,6 +88,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
 
         val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             Manifest.permission.READ_MEDIA_AUDIO
@@ -341,6 +344,9 @@ class MainActivity : ComponentActivity() {
                         }
                         composable("settings") {
                             SettingsScreen(navController = navController)
+                        }
+                        composable("insights") {
+                            InsightsScreen(navController = navController)
                         }
                         composable(
                             route = "playlist/{playlistId}?name={name}",

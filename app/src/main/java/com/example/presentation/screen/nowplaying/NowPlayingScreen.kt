@@ -48,6 +48,8 @@ import com.example.SonnetApplication
 import com.example.presentation.component.AddToPlaylistDialog
 import com.example.presentation.component.EqualizerBottomSheet
 import com.example.presentation.component.TrackActionSheet
+import com.example.presentation.component.TrackNotesAndLinerSheet
+import kotlinx.coroutines.flow.flowOf
 import com.example.presentation.theme.BgPrimary
 import com.example.presentation.theme.LocalMotionSettings
 import com.example.presentation.theme.Radius5
@@ -88,19 +90,26 @@ fun NowPlayingScreen(
     val repeatMode by viewModel.repeatMode.collectAsStateWithLifecycle()
     val queueTracks by viewModel.queueTracks.collectAsStateWithLifecycle()
     val isEqEnabled by appContainer.audioPlayer.equalizerManager.isEnabled.collectAsStateWithLifecycle()
+    val spectrum by appContainer.audioPlayer.spectrumFlow.collectAsStateWithLifecycle()
     val favoriteTrackIds by appContainer.userPreferencesDataStore.favoriteTrackIds
         .collectAsStateWithLifecycle(initialValue = emptySet())
+    val activeTrackNote by remember(track?.id) {
+        val id = track?.id
+        if (id != null) appContainer.trackNoteDao.observeNote(id) else flowOf(null)
+    }.collectAsStateWithLifecycle(initialValue = null)
+    val hasTrackNote = !activeTrackNote?.note.isNullOrBlank() || !activeTrackNote?.aiLinerNotes.isNullOrBlank()
     val coroutineScope = rememberCoroutineScope()
 
-    var isQueueVisible by rememberSaveable { mutableStateOf(false) }
+    var activeMode by rememberSaveable { mutableStateOf(NowPlayingMode.ARTWORK) }
     val isLiked = track?.id?.let { favoriteTrackIds.contains(it) } == true
     var skipDirection by remember { mutableIntStateOf(1) }
     var showTrackActions by remember { mutableStateOf(false) }
     var showAddToPlaylistDialog by remember { mutableStateOf(false) }
     var showEqualizer by remember { mutableStateOf(false) }
+    var showNotesSheet by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = isQueueVisible) {
-        isQueueVisible = false
+    BackHandler(enabled = activeMode != NowPlayingMode.ARTWORK) {
+        activeMode = NowPlayingMode.ARTWORK
     }
 
     val duration = track?.durationMs ?: 1L
@@ -168,9 +177,9 @@ fun NowPlayingScreen(
                 )
             }
 
-            // Switchable Upper Region: Artwork Mode <-> Compact Queue Mode
+            // Switchable Upper Region: Artwork <-> Live PCM FFT <-> Queue
             AnimatedContent(
-                targetState = isQueueVisible,
+                targetState = activeMode,
                 transitionSpec = {
                     if (reducedMotion) {
                         fadeIn(SonnetMotion.reducedFadeTween()) togetherWith
@@ -188,40 +197,57 @@ fun NowPlayingScreen(
                     .weight(1f)
                     .fillMaxWidth(),
                 label = "player_mode_transition"
-            ) { queueVisible ->
-                if (queueVisible) {
-                    QueuePlayerView(
-                        currentTrack = track,
-                        queueTracks = queueTracks,
-                        isPlaying = isPlaying,
-                        isLiked = isLiked,
-                        shuffleModeEnabled = shuffleModeEnabled,
-                        repeatMode = repeatMode,
-                        onToggleLike = toggleFavorite,
-                        onMoreClick = { showTrackActions = true },
-                        onToggleShuffle = { viewModel.toggleShuffle() },
-                        onToggleRepeat = { viewModel.toggleRepeat() },
-                        onSelectQueueTrack = { index ->
-                            skipDirection = 1
-                            viewModel.playQueueTrack(index)
-                        },
-                        onVerticalDrag = onVerticalDrag,
-                        onVerticalDragEnd = onVerticalDragEnd,
-                        onVerticalDragCancel = onVerticalDragCancel
-                    )
-                } else {
-                    ArtworkPlayerView(
-                        track = track,
-                        isPlaying = isPlaying,
-                        isLiked = isLiked,
-                        skipDirection = skipDirection,
-                        artworkTint = artworkTint,
-                        onToggleLike = toggleFavorite,
-                        onMoreClick = { showTrackActions = true },
-                        onVerticalDrag = onVerticalDrag,
-                        onVerticalDragEnd = onVerticalDragEnd,
-                        onVerticalDragCancel = onVerticalDragCancel
-                    )
+            ) { mode ->
+                when (mode) {
+                    NowPlayingMode.QUEUE -> {
+                        QueuePlayerView(
+                            currentTrack = track,
+                            queueTracks = queueTracks,
+                            isPlaying = isPlaying,
+                            isLiked = isLiked,
+                            shuffleModeEnabled = shuffleModeEnabled,
+                            repeatMode = repeatMode,
+                            onToggleLike = toggleFavorite,
+                            onMoreClick = { showTrackActions = true },
+                            onToggleShuffle = { viewModel.toggleShuffle() },
+                            onToggleRepeat = { viewModel.toggleRepeat() },
+                            onSelectQueueTrack = { index ->
+                                skipDirection = 1
+                                viewModel.playQueueTrack(index)
+                            },
+                            onVerticalDrag = onVerticalDrag,
+                            onVerticalDragEnd = onVerticalDragEnd,
+                            onVerticalDragCancel = onVerticalDragCancel
+                        )
+                    }
+                    NowPlayingMode.SPECTRUM -> {
+                        LiveSpectrumPlayerView(
+                            track = track,
+                            spectrum = spectrum,
+                            isPlaying = isPlaying,
+                            isLiked = isLiked,
+                            artworkTint = artworkTint,
+                            onToggleLike = toggleFavorite,
+                            onMoreClick = { showTrackActions = true },
+                            onVerticalDrag = onVerticalDrag,
+                            onVerticalDragEnd = onVerticalDragEnd,
+                            onVerticalDragCancel = onVerticalDragCancel
+                        )
+                    }
+                    NowPlayingMode.ARTWORK -> {
+                        ArtworkPlayerView(
+                            track = track,
+                            isPlaying = isPlaying,
+                            isLiked = isLiked,
+                            skipDirection = skipDirection,
+                            artworkTint = artworkTint,
+                            onToggleLike = toggleFavorite,
+                            onMoreClick = { showTrackActions = true },
+                            onVerticalDrag = onVerticalDrag,
+                            onVerticalDragEnd = onVerticalDragEnd,
+                            onVerticalDragCancel = onVerticalDragCancel
+                        )
+                    }
                 }
             }
 
@@ -250,9 +276,24 @@ fun NowPlayingScreen(
 
             BottomUtilityRow(
                 isEqEnabled = isEqEnabled,
-                isQueueVisible = isQueueVisible,
+                activeMode = activeMode,
+                hasTrackNote = hasTrackNote,
+                onNotesClick = { if (track != null) showNotesSheet = true },
                 onEqualizerClick = { showEqualizer = true },
-                onQueueToggleClick = { isQueueVisible = !isQueueVisible }
+                onSpectrumToggleClick = {
+                    activeMode = if (activeMode == NowPlayingMode.SPECTRUM) {
+                        NowPlayingMode.ARTWORK
+                    } else {
+                        NowPlayingMode.SPECTRUM
+                    }
+                },
+                onQueueToggleClick = {
+                    activeMode = if (activeMode == NowPlayingMode.QUEUE) {
+                        NowPlayingMode.ARTWORK
+                    } else {
+                        NowPlayingMode.QUEUE
+                    }
+                }
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -280,7 +321,15 @@ fun NowPlayingScreen(
     if (showEqualizer) {
         EqualizerBottomSheet(
             equalizerManager = appContainer.audioPlayer.equalizerManager,
-            onDismiss = { showEqualizer = false }
+            onDismiss = { showEqualizer = false },
+            spectrumFlow = appContainer.audioPlayer.spectrumFlow
+        )
+    }
+
+    if (showNotesSheet && track != null) {
+        TrackNotesAndLinerSheet(
+            track = track!!,
+            onDismiss = { showNotesSheet = false }
         )
     }
 }

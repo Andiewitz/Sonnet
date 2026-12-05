@@ -7,5 +7,7 @@ import androidx.room.PrimaryKey
 data class PlayHistoryEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val trackId: Long,
-    val playedAt: Long
+    val playedAt: Long,
+    val listenedMs: Long = 0L,
+    val completed: Boolean = false
 )

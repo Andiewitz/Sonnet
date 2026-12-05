@@ -69,6 +69,7 @@ import com.example.domain.model.Artist
 import com.example.domain.model.Playlist
 import com.example.domain.model.Track
 import com.example.presentation.component.AddToPlaylistDialog
+import com.example.presentation.component.AiMoodPlaylistSheet
 import com.example.presentation.component.CreatePlaylistSheet
 import com.example.presentation.component.SonnetFrostedMenu
 import com.example.presentation.component.SonnetFrostedMenuOption
@@ -111,6 +112,7 @@ fun LibraryScreen(
     var isGridView by rememberSaveable { mutableStateOf(false) }
     var sortOption by rememberSaveable { mutableStateOf(LibrarySortOption.RECENT) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var showAiPlaylistSheet by remember { mutableStateOf(false) }
     var actionTrack by remember { mutableStateOf<Track?>(null) }
     var trackToAdd by remember { mutableStateOf<Track?>(null) }
     var isScanningMedia by remember { mutableStateOf(false) }
@@ -244,6 +246,7 @@ fun LibraryScreen(
                         isScanningMedia = isScanningMedia,
                         onFilterQueryChange = { filterQuery = it },
                         onNewPlaylistClick = { showAddDialog = true },
+                        onAiPlaylistClick = { showAiPlaylistSheet = true },
                         onCategoryClick = { selected ->
                             filterQuery = ""
                             sortOption = if (selected == LibraryCategory.PLAYLISTS) {
@@ -313,6 +316,22 @@ fun LibraryScreen(
         )
     }
 
+    if (showAiPlaylistSheet) {
+        AiMoodPlaylistSheet(
+            libraryTracks = tracks,
+            onDismiss = { showAiPlaylistSheet = false },
+            onPlaylistCreated = { name, createdTracks, playNow ->
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar("Created \"$name\"")
+                }
+                if (playNow && createdTracks.isNotEmpty()) {
+                    viewModel.playAll(createdTracks)
+                    onTrackClick(createdTracks.first().id)
+                }
+            }
+        )
+    }
+
     actionTrack?.let { track ->
         TrackActionSheet(
             track = track,
@@ -348,6 +367,7 @@ private fun LibraryHomeContent(
     isScanningMedia: Boolean,
     onFilterQueryChange: (String) -> Unit,
     onNewPlaylistClick: () -> Unit,
+    onAiPlaylistClick: () -> Unit,
     onCategoryClick: (LibraryCategory) -> Unit,
     onScanClick: () -> Unit,
     onPlaySong: (List<Track>, Track) -> Unit,
@@ -397,27 +417,51 @@ private fun LibraryHomeContent(
                     color = TextPrimary
                 )
 
-                val newPlaylistInteraction = remember { MutableInteractionSource() }
                 val haptics = LocalSonnetHaptics.current
-                IconButton(
-                    onClick = {
-                        haptics.tap()
-                        onNewPlaylistClick()
-                    },
-                    interactionSource = newPlaylistInteraction,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .padding(4.dp)
-                        .sonnetPressScale(newPlaylistInteraction, scaleDown = 0.90f)
-                        .background(Surface2, CircleShape)
-                        .testTag("library_new_playlist_button")
-                ) {
-                    Icon(
-                        imageVector = SonnetIcons.Plus,
-                        contentDescription = stringResource(R.string.library_new_playlist),
-                        tint = TintBlue,
-                        modifier = Modifier.size(22.dp)
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val aiInteraction = remember { MutableInteractionSource() }
+                    IconButton(
+                        onClick = {
+                            haptics.tap()
+                            onAiPlaylistClick()
+                        },
+                        interactionSource = aiInteraction,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .padding(4.dp)
+                            .sonnetPressScale(aiInteraction, scaleDown = 0.90f)
+                            .background(Surface2, CircleShape)
+                            .testTag("library_ai_playlist_button")
+                    ) {
+                        Icon(
+                            imageVector = SonnetIcons.Sparkles,
+                            contentDescription = stringResource(R.string.library_ai_playlist),
+                            tint = TintBlue,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    val newPlaylistInteraction = remember { MutableInteractionSource() }
+                    IconButton(
+                        onClick = {
+                            haptics.tap()
+                            onNewPlaylistClick()
+                        },
+                        interactionSource = newPlaylistInteraction,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .padding(4.dp)
+                            .sonnetPressScale(newPlaylistInteraction, scaleDown = 0.90f)
+                            .background(Surface2, CircleShape)
+                            .testTag("library_new_playlist_button")
+                    ) {
+                        Icon(
+                            imageVector = SonnetIcons.Plus,
+                            contentDescription = stringResource(R.string.library_new_playlist),
+                            tint = TintBlue,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                 }
             }
         }

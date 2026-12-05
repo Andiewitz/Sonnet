@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -77,7 +78,9 @@ import com.example.presentation.theme.Radius2
 import com.example.presentation.theme.Radius3
 import com.example.presentation.theme.SeparatorColor
 import com.example.presentation.theme.SonnetHapticType
+import com.example.presentation.theme.SonnetIcons
 import com.example.presentation.theme.SonnetMotion
+import java.util.Calendar
 import com.example.presentation.theme.Surface1
 import com.example.presentation.theme.Surface2
 import com.example.presentation.theme.TextPrimary
@@ -149,8 +152,15 @@ fun HomeScreen(navController: NavController) {
                                     .weight(1f)
                                     .padding(end = 16.dp)
                             ) {
+                                val greeting = remember {
+                                    when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+                                        in 5..11 -> "Good morning,"
+                                        in 12..16 -> "Good afternoon,"
+                                        else -> "Good evening,"
+                                    }
+                                }
                                 Text(
-                                    text = "Good morning,",
+                                    text = greeting,
                                     color = TextSecondary,
                                     style = MaterialTheme.typography.bodySmall
                                 )
@@ -164,42 +174,66 @@ fun HomeScreen(navController: NavController) {
                                 )
                             }
 
-                            Box(contentAlignment = Alignment.TopEnd) {
-                                val eqInteraction = remember { MutableInteractionSource() }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                val insightsInteraction = remember { MutableInteractionSource() }
                                 IconButton(
                                     onClick = {
                                         haptics.tap()
-                                        showEqualizer = true
+                                        navController.navigate("insights")
                                     },
-                                    interactionSource = eqInteraction,
+                                    interactionSource = insightsInteraction,
                                     modifier = Modifier
                                         .size(48.dp)
                                         .padding(4.dp)
-                                        .sonnetPressScale(eqInteraction, scaleDown = 0.90f)
+                                        .sonnetPressScale(insightsInteraction, scaleDown = 0.90f)
                                         .background(Surface2, CircleShape)
-                                        .testTag("home_equalizer_button")
+                                        .testTag("home_insights_button")
                                 ) {
-                                    EqualizerIcon(
+                                    Icon(
+                                        imageVector = SonnetIcons.ChartBar,
+                                        contentDescription = "Listening insights and journal",
                                         tint = TextPrimary,
-                                        size = 20.dp
+                                        modifier = Modifier.size(19.dp)
                                     )
                                 }
-                                androidx.compose.animation.AnimatedVisibility(
-                                    visible = isEqEnabled,
-                                    enter = if (reducedMotion) {
-                                        fadeIn(SonnetMotion.reducedFadeTween())
-                                    } else {
-                                        scaleIn(SonnetMotion.iconPopSpring()) + fadeIn(SonnetMotion.stateTween())
-                                    },
-                                    exit = scaleOut() + fadeOut()
-                                ) {
-                                    Box(
+
+                                Box(contentAlignment = Alignment.TopEnd) {
+                                    val eqInteraction = remember { MutableInteractionSource() }
+                                    IconButton(
+                                        onClick = {
+                                            haptics.tap()
+                                            showEqualizer = true
+                                        },
+                                        interactionSource = eqInteraction,
                                         modifier = Modifier
-                                            .padding(top = 4.dp, end = 4.dp)
-                                            .size(8.dp)
-                                            .clip(CircleShape)
-                                            .background(TintBlue)
-                                    )
+                                            .size(48.dp)
+                                            .padding(4.dp)
+                                            .sonnetPressScale(eqInteraction, scaleDown = 0.90f)
+                                            .background(Surface2, CircleShape)
+                                            .testTag("home_equalizer_button")
+                                    ) {
+                                        EqualizerIcon(
+                                            tint = TextPrimary,
+                                            size = 20.dp
+                                        )
+                                    }
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        visible = isEqEnabled,
+                                        enter = if (reducedMotion) {
+                                            fadeIn(SonnetMotion.reducedFadeTween())
+                                        } else {
+                                            scaleIn(SonnetMotion.iconPopSpring()) + fadeIn(SonnetMotion.stateTween())
+                                        },
+                                        exit = scaleOut() + fadeOut()
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .padding(top = 4.dp, end = 4.dp)
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(TintBlue)
+                                        )
+                                    }
                                 }
                             }
                         }

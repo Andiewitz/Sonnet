@@ -19,15 +19,7 @@ val TintBlue = Color(0xFF0A84FF)          // --tint (dark mode active tab, links
 val TintSolid = Color(0xFF0071E3)         // --tint-solid (filled backgrounds with white label)
 val OnTintSolid = Color(0xFFFFFFFF)       // --on-tint-solid
 
-// Lime Support Color Scale (Strictly support roles: live EQ, quality badges, unread dot, 1 promo max)
-val Lime100 = Color(0xFFEAFFA3)
-val Lime400 = Color(0xFFBDF420)           // --support & --support-text (dark)
-val Lime500 = Color(0xFFA5DB10)           // pressed state of lime-400 fill
-val Lime700 = Color(0xFF628A00)
-val Lime800 = Color(0xFF496800)
-val Lime900 = Color(0xFF324800)
-val Lime950 = Color(0xFF1B2800)           // --support-bg (dark badge fill)
-
+// Support Role Tokens (Mapped cleanly to System Blue & Monochrome surfaces)
 val SupportColor = TintBlue
 val SupportText = TextSecondary
 val SupportBg = Surface2

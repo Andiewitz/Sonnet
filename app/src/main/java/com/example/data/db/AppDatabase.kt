@@ -2,26 +2,59 @@ package com.example.data.db
 
 import androidx.room.Database
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.data.db.dao.PlayHistoryDao
 import com.example.data.db.dao.PlaylistDao
 import com.example.data.db.dao.TrackDao
+import com.example.data.db.dao.TrackNoteDao
 import com.example.data.db.entity.PlayHistoryEntity
 import com.example.data.db.entity.PlaylistEntity
 import com.example.data.db.entity.PlaylistTrackCrossRef
 import com.example.data.db.entity.TrackEntity
+import com.example.data.db.entity.TrackNoteEntity
 
 @Database(
     entities = [
         TrackEntity::class,
         PlaylistEntity::class,
         PlaylistTrackCrossRef::class,
-        PlayHistoryEntity::class
+        PlayHistoryEntity::class,
+        TrackNoteEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun trackDao(): TrackDao
     abstract fun playlistDao(): PlaylistDao
     abstract fun playHistoryDao(): PlayHistoryDao
+    abstract fun trackNoteDao(): TrackNoteDao
+
+    companion object {
+        val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE play_history ADD COLUMN listenedMs INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    "ALTER TABLE play_history ADD COLUMN completed INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `track_notes` (
+                        `trackId` INTEGER NOT NULL,
+                        `note` TEXT NOT NULL,
+                        `moodTag` TEXT,
+                        `updatedAt` INTEGER NOT NULL,
+                        `aiLinerNotes` TEXT,
+                        `aiSuggestedPreset` TEXT,
+                        `aiUpdatedAt` INTEGER,
+                        PRIMARY KEY(`trackId`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+    }
 }

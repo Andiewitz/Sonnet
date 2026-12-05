@@ -2,6 +2,7 @@ package com.example.di
 
 import android.content.Context
 import androidx.room.Room
+import com.example.ai.SonnetAiService
 import com.example.data.datastore.UserPreferencesDataStore
 import com.example.data.db.AppDatabase
 import com.example.data.repository.PlayHistoryRepositoryImpl
@@ -12,28 +13,35 @@ import com.example.domain.usecase.AddToPlaylistUseCase
 import com.example.domain.usecase.GetAllTracksUseCase
 import com.example.domain.usecase.GetPlayHistoryUseCase
 import com.example.domain.usecase.GetPlaylistsUseCase
-
 import com.example.player.AudioPlayer
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 class AppContainer(private val context: Context) {
-    val database = Room.databaseBuilder(context, AppDatabase::class.java, "sonnet_db").build()
-    
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    val database = Room.databaseBuilder(context, AppDatabase::class.java, "sonnet_db")
+        .addMigrations(AppDatabase.MIGRATION_1_2)
+        .build()
+
     val userPreferencesDataStore = UserPreferencesDataStore(context)
     val audioPlayer = AudioPlayer(context, userPreferencesDataStore)
-    
+
     val trackDao = database.trackDao()
     val playlistDao = database.playlistDao()
     val playHistoryDao = database.playHistoryDao()
-    
+    val trackNoteDao = database.trackNoteDao()
+
+    val sonnetAiService = SonnetAiService()
+
     val mediaStoreScanner = MediaStoreScanner(context)
-    
+
     val trackRepository = TrackRepositoryImpl(trackDao, mediaStoreScanner)
     val playlistRepository = PlaylistRepositoryImpl(playlistDao)
     val playHistoryRepository = PlayHistoryRepositoryImpl(playHistoryDao)
-    
+
     val getAllTracksUseCase = GetAllTracksUseCase(trackRepository)
     val getTrackByIdUseCase = com.example.domain.usecase.GetTrackByIdUseCase(trackRepository)
     val getMostPlayedTracksUseCase = com.example.domain.usecase.GetMostPlayedTracksUseCase(trackRepository)
@@ -49,8 +57,17 @@ class AppContainer(private val context: Context) {
 
     init {
         audioPlayer.onTrackPlayed = { trackId ->
-            GlobalScope.launch(Dispatchers.IO) {
+            appScope.launch {
                 recordPlayUseCase(trackId)
+            }
+        }
+        audioPlayer.onListeningSessionFinished = { trackId, listenedMs, completed ->
+            appScope.launch {
+                playHistoryDao.updateLatestSessionDuration(
+                    trackId = trackId,
+                    listenedMs = listenedMs,
+                    completed = completed
+                )
             }
         }
     }

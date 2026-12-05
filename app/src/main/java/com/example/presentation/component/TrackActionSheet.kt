@@ -89,16 +89,34 @@ fun TrackActionSheet(
     val isFavorite = favoriteTrackIds.contains(track.id)
 
     var pendingAfterDismiss by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var pendingOpenNotes by remember { mutableStateOf(false) }
+    var showNotesSheet by remember { mutableStateOf(false) }
+
+    if (showNotesSheet) {
+        TrackNotesAndLinerSheet(
+            track = track,
+            onDismiss = {
+                showNotesSheet = false
+                onDismiss()
+            }
+        )
+        return
+    }
 
     val canGoToAlbum = onGoToAlbum != null && track.album.isNotBlank()
     val canGoToArtist = onGoToArtist != null && track.artist.isNotBlank()
 
     SonnetBottomSheet(
         onDismiss = {
-            val action = pendingAfterDismiss
-            pendingAfterDismiss = null
-            onDismiss()
-            action?.invoke()
+            if (pendingOpenNotes) {
+                pendingOpenNotes = false
+                showNotesSheet = true
+            } else {
+                val action = pendingAfterDismiss
+                pendingAfterDismiss = null
+                onDismiss()
+                action?.invoke()
+            }
         }
     ) { requestDismiss ->
         // Apple Music track header card
@@ -261,6 +279,18 @@ fun TrackActionSheet(
                         modifier = Modifier.weight(1f)
                     )
                 }
+
+                ActionSheetDivider()
+                ActionSheetRow(
+                    icon = SonnetIcons.Sparkles,
+                    label = "Notes & Liner Notes",
+                    trailingChevron = true,
+                    testTag = "track_action_notes",
+                    onClick = {
+                        pendingOpenNotes = true
+                        requestDismiss()
+                    }
+                )
 
                 if (onRemoveFromPlaylist != null) {
                     ActionSheetDivider()

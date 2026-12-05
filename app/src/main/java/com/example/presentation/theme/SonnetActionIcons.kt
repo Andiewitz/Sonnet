@@ -384,4 +384,74 @@ internal object SonnetActionIcons {
             }
         }
     }
+
+    val Sparkles: ImageVector by lazy {
+        buildSonnetIcon("SonnetSparkles") {
+            strokePath(strokeWidth = 1.75f) {
+                // Primary 4-point star
+                moveTo(10.2f, 3.8f)
+                curveTo(10.6f, 7.6f, 11.4f, 8.4f, 15.2f, 8.8f)
+                curveTo(11.4f, 9.2f, 10.6f, 10.0f, 10.2f, 13.8f)
+                curveTo(9.8f, 10.0f, 9.0f, 9.2f, 5.2f, 8.8f)
+                curveTo(9.0f, 8.4f, 9.8f, 7.6f, 10.2f, 3.8f)
+                close()
+                // Secondary 4-point star bottom-right
+                moveTo(17.2f, 13.2f)
+                curveTo(17.45f, 15.3f, 17.9f, 15.75f, 20.0f, 16.0f)
+                curveTo(17.9f, 16.25f, 17.45f, 16.7f, 17.2f, 18.8f)
+                curveTo(16.95f, 16.7f, 16.5f, 16.25f, 14.4f, 16.0f)
+                curveTo(16.5f, 15.75f, 16.95f, 15.3f, 17.2f, 13.2f)
+                close()
+            }
+            fillPath {
+                circleSubpath(cx = 6.2f, cy = 16.8f, r = 1.1f)
+            }
+        }
+    }
+
+    val ChartBar: ImageVector by lazy {
+        buildSonnetIcon("SonnetChartBar") {
+            strokePath(strokeWidth = 2.0f) {
+                moveTo(5.6f, 19.2f)
+                lineTo(5.6f, 12.8f)
+                moveTo(10.0f, 19.2f)
+                lineTo(10.0f, 8.4f)
+                moveTo(14.4f, 19.2f)
+                lineTo(14.4f, 11.2f)
+                moveTo(18.8f, 19.2f)
+                lineTo(18.8f, 5.2f)
+            }
+        }
+    }
+
+    val Waveform: ImageVector by lazy {
+        buildSonnetIcon("SonnetWaveform") {
+            strokePath(strokeWidth = 1.95f) {
+                moveTo(3.8f, 10.4f)
+                lineTo(3.8f, 13.6f)
+                moveTo(7.9f, 7.4f)
+                lineTo(7.9f, 16.6f)
+                moveTo(12.0f, 4.4f)
+                lineTo(12.0f, 19.6f)
+                moveTo(16.1f, 7.8f)
+                lineTo(16.1f, 16.2f)
+                moveTo(20.2f, 10.2f)
+                lineTo(20.2f, 13.8f)
+            }
+        }
+    }
+
+    val NoteEdit: ImageVector by lazy {
+        buildSonnetIcon("SonnetNoteEdit") {
+            strokePath(strokeWidth = 1.85f) {
+                roundedRectSubpath(left = 4.6f, top = 3.8f, right = 19.4f, bottom = 20.2f, r = 2.4f)
+                moveTo(8.2f, 8.6f)
+                lineTo(15.8f, 8.6f)
+                moveTo(8.2f, 12.4f)
+                lineTo(15.8f, 12.4f)
+                moveTo(8.2f, 16.2f)
+                lineTo(12.8f, 16.2f)
+            }
+        }
+    }
 }

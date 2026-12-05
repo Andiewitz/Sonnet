@@ -48,7 +48,7 @@ val CuratedTitleStyle = TextStyle(
     letterSpacing = (-0.66).sp // -0.03em
 )
 
-fun String.asCuratedTitle(): String = lowercase()
+fun String.asCuratedTitle(): String = this
 
 // Material 3 Typography aligned with Section 4.2 Dynamic Type scale (Dark Mode weights)
 val Typography = Typography(
