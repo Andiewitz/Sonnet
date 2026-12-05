@@ -64,11 +64,11 @@ class MainActivity : ComponentActivity() {
             Manifest.permission.READ_EXTERNAL_STORAGE
         }
         if (permissions[audioPermission] == true) {
-            triggerMediaScan()
+            triggerMediaScan(force = true)
         }
     }
 
-    private fun triggerMediaScan() {
+    private fun triggerMediaScan(force: Boolean = false) {
         val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             Manifest.permission.READ_MEDIA_AUDIO
         } else {
@@ -78,7 +78,7 @@ class MainActivity : ComponentActivity() {
             lifecycleScope.launch(Dispatchers.IO) {
                 try {
                     val appContainer = (applicationContext as SonnetApplication).container
-                    appContainer.trackRepository.scanDeviceForTracks()
+                    appContainer.trackRepository.scanDeviceForTracks(force = force)
                 } catch (e: Exception) {
                     android.util.Log.e("MainActivity", "Error auto-scanning songs: ${e.message}")
                 }

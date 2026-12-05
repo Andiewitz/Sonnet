@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.nio.ByteBuffer
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.log10
 import kotlin.math.max
@@ -49,6 +50,9 @@ data class SpectrumFrame(
  *
  * Audio output is copied untouched while a 1024-sample mono ring buffer feeds a Hann-windowed
  * iterative radix-2 Cooley-Tukey FFT mapped into 24 smoothed logarithmic frequency bands.
+ *
+ * DSP work and PCM tapping are skipped completely when [spectrumFlow] has no active collectors,
+ * and scratch buffers / trig LUTs / bin-range LUTs are reused to avoid audio-thread GC churn.
  */
 @OptIn(UnstableApi::class)
 class SpectrumAudioProcessor : BaseAudioProcessor() {
@@ -56,6 +60,7 @@ class SpectrumAudioProcessor : BaseAudioProcessor() {
     companion object {
         const val FFT_SIZE = 1024
         const val BAND_COUNT = SpectrumFrame.BAND_COUNT
+        private const val FFT_STAGES = 10 // log2(1024)
         private const val MIN_FREQ_HZ = 40f
         private const val MAX_FREQ_HZ = 16_000f
         private const val EMIT_INTERVAL_MS = 33L // ~30 fps
@@ -64,6 +69,58 @@ class SpectrumAudioProcessor : BaseAudioProcessor() {
 
         private val hannWindow: FloatArray = FloatArray(FFT_SIZE) { i ->
             (0.5 * (1.0 - cos(2.0 * PI * i / (FFT_SIZE - 1)))).toFloat()
+        }
+
+        private val bitReversalLut: IntArray = IntArray(FFT_SIZE).apply {
+            var j = 0
+            for (i in 1 until FFT_SIZE) {
+                var bit = FFT_SIZE shr 1
+                while (j and bit != 0) {
+                    j = j xor bit
+                    bit = bit shr 1
+                }
+                j = j xor bit
+                this[i] = j
+            }
+        }
+
+        private val twiddleCosLut: Array<FloatArray> = Array(FFT_STAGES) { stage ->
+            val len = 2 shl stage
+            val halfLen = 1 shl stage
+            FloatArray(halfLen) { k -> cos(-2.0 * PI * k / len).toFloat() }
+        }
+
+        private val twiddleSinLut: Array<FloatArray> = Array(FFT_STAGES) { stage ->
+            val len = 2 shl stage
+            val halfLen = 1 shl stage
+            FloatArray(halfLen) { k -> sin(-2.0 * PI * k / len).toFloat() }
+        }
+
+        private val defaultTiltDbLut: FloatArray = FloatArray(BAND_COUNT) { b ->
+            (b.toFloat() / max(1, BAND_COUNT - 1)) * 6f
+        }
+
+        private fun populateBandBinLut(
+            fftSize: Int,
+            sampleRate: Int,
+            bandCount: Int,
+            binStarts: IntArray,
+            binEnds: IntArray
+        ) {
+            val halfN = fftSize / 2
+            val nyquist = sampleRate / 2f
+            val minFreq = MIN_FREQ_HZ.coerceAtMost(nyquist * 0.5f)
+            val maxFreq = MAX_FREQ_HZ.coerceAtMost(nyquist)
+            val logRatio = ln((maxFreq / minFreq).toDouble())
+
+            for (b in 0 until bandCount) {
+                val f0 = (minFreq * exp(logRatio * b / bandCount)).toFloat()
+                val f1 = (minFreq * exp(logRatio * (b + 1) / bandCount)).toFloat()
+                val binStart = ((f0 / nyquist) * halfN).toInt().coerceIn(1, halfN - 1)
+                val binEnd = ((f1 / nyquist) * halfN).toInt().coerceIn(binStart, halfN - 1)
+                binStarts[b] = binStart
+                binEnds[b] = binEnd
+            }
         }
 
         /**
@@ -80,101 +137,152 @@ class SpectrumAudioProcessor : BaseAudioProcessor() {
             if (n < 2 || (n and (n - 1)) != 0 || sampleRate <= 0 || bandCount <= 0) {
                 return FloatArray(bandCount.coerceAtLeast(0))
             }
-
             val real = FloatArray(n)
             val imag = FloatArray(n)
+            val outBands = FloatArray(bandCount)
+            val binStarts = IntArray(bandCount)
+            val binEnds = IntArray(bandCount)
+            populateBandBinLut(n, sampleRate, bandCount, binStarts, binEnds)
+            computeSpectrumBandsInto(
+                samples = samples,
+                bandCount = bandCount,
+                real = real,
+                imag = imag,
+                outBands = outBands,
+                binStarts = binStarts,
+                binEnds = binEnds
+            )
+            return outBands
+        }
 
-            // Apply Hann window
+        private fun computeSpectrumBandsInto(
+            samples: FloatArray,
+            bandCount: Int,
+            real: FloatArray,
+            imag: FloatArray,
+            outBands: FloatArray,
+            binStarts: IntArray,
+            binEnds: IntArray
+        ) {
+            val n = samples.size
+            imag.fill(0f, 0, n)
+
             if (n == FFT_SIZE) {
-                for (i in 0 until n) {
-                    real[i] = samples[i] * hannWindow[i]
+                // Fused Hann window + bit-reversal scatter using precomputed LUTs
+                for (i in 0 until FFT_SIZE) {
+                    real[bitReversalLut[i]] = samples[i] * hannWindow[i]
+                }
+
+                // Iterative Cooley-Tukey butterfly stages with precomputed twiddle LUTs
+                for (stage in 0 until FFT_STAGES) {
+                    val len = 2 shl stage
+                    val halfLen = 1 shl stage
+                    val cosTable = twiddleCosLut[stage]
+                    val sinTable = twiddleSinLut[stage]
+                    var start = 0
+                    while (start < FFT_SIZE) {
+                        for (k in 0 until halfLen) {
+                            val uIdx = start + k
+                            val vIdx = uIdx + halfLen
+                            val uR = real[uIdx]
+                            val uI = imag[uIdx]
+                            val wR = cosTable[k]
+                            val wI = sinTable[k]
+                            val rVal = real[vIdx]
+                            val iVal = imag[vIdx]
+                            val vR = rVal * wR - iVal * wI
+                            val vI = rVal * wI + iVal * wR
+                            real[uIdx] = uR + vR
+                            imag[uIdx] = uI + vI
+                            real[vIdx] = uR - vR
+                            imag[vIdx] = uI - vI
+                        }
+                        start += len
+                    }
                 }
             } else {
+                // Generic power-of-2 fallback path
                 for (i in 0 until n) {
                     val w = (0.5 * (1.0 - cos(2.0 * PI * i / (n - 1)))).toFloat()
                     real[i] = samples[i] * w
                 }
-            }
 
-            // Bit-reversal permutation
-            var j = 0
-            for (i in 1 until n) {
-                var bit = n shr 1
-                while (j and bit != 0) {
-                    j = j xor bit
-                    bit = bit shr 1
-                }
-                j = j xor bit
-                if (i < j) {
-                    val tmpR = real[i]
-                    real[i] = real[j]
-                    real[j] = tmpR
-                }
-            }
-
-            // Iterative Cooley-Tukey butterfly stages
-            var len = 2
-            while (len <= n) {
-                val halfLen = len shr 1
-                val angleStep = (-2.0 * PI / len)
-                val wStepR = cos(angleStep).toFloat()
-                val wStepI = sin(angleStep).toFloat()
-                var start = 0
-                while (start < n) {
-                    var wR = 1f
-                    var wI = 0f
-                    for (k in 0 until halfLen) {
-                        val uR = real[start + k]
-                        val uI = imag[start + k]
-                        val idx = start + k + halfLen
-                        val vR = real[idx] * wR - imag[idx] * wI
-                        val vI = real[idx] * wR + imag[idx] * wI
-                        real[start + k] = uR + vR
-                        imag[start + k] = uI + vI
-                        real[idx] = uR - vR
-                        imag[idx] = uI - vI
-                        val nextWR = wR * wStepR - wI * wStepI
-                        wI = wR * wStepI + wI * wStepR
-                        wR = nextWR
+                var j = 0
+                for (i in 1 until n) {
+                    var bit = n shr 1
+                    while (j and bit != 0) {
+                        j = j xor bit
+                        bit = bit shr 1
                     }
-                    start += len
+                    j = j xor bit
+                    if (i < j) {
+                        val tmpR = real[i]
+                        real[i] = real[j]
+                        real[j] = tmpR
+                    }
                 }
-                len = len shl 1
+
+                var len = 2
+                while (len <= n) {
+                    val halfLen = len shr 1
+                    val angleStep = -2.0 * PI / len
+                    val wStepR = cos(angleStep).toFloat()
+                    val wStepI = sin(angleStep).toFloat()
+                    var start = 0
+                    while (start < n) {
+                        var wR = 1f
+                        var wI = 0f
+                        for (k in 0 until halfLen) {
+                            val uIdx = start + k
+                            val vIdx = uIdx + halfLen
+                            val uR = real[uIdx]
+                            val uI = imag[uIdx]
+                            val rVal = real[vIdx]
+                            val iVal = imag[vIdx]
+                            val vR = rVal * wR - iVal * wI
+                            val vI = rVal * wI + iVal * wR
+                            real[uIdx] = uR + vR
+                            imag[uIdx] = uI + vI
+                            real[vIdx] = uR - vR
+                            imag[vIdx] = uI - vI
+                            val nextWR = wR * wStepR - wI * wStepI
+                            wI = wR * wStepI + wI * wStepR
+                            wR = nextWR
+                        }
+                        start += len
+                    }
+                    len = len shl 1
+                }
             }
 
-            val halfN = n / 2
-            val nyquist = sampleRate / 2f
-            val minFreq = MIN_FREQ_HZ.coerceAtMost(nyquist * 0.5f)
-            val maxFreq = MAX_FREQ_HZ.coerceAtMost(nyquist)
-            val logRatio = ln((maxFreq / minFreq).toDouble())
-
-            val bands = FloatArray(bandCount)
             val scale = 2f / n
+            val useDefaultTilt = bandCount == BAND_COUNT
+            val tiltDenom = max(1, bandCount - 1).toFloat()
 
             for (b in 0 until bandCount) {
-                val f0 = (minFreq * kotlin.math.exp(logRatio * b / bandCount)).toFloat()
-                val f1 = (minFreq * kotlin.math.exp(logRatio * (b + 1) / bandCount)).toFloat()
-                val binStart = ((f0 / nyquist) * halfN).toInt().coerceIn(1, halfN - 1)
-                val binEnd = ((f1 / nyquist) * halfN).toInt().coerceIn(binStart, halfN - 1)
+                val binStart = binStarts[b]
+                val binEnd = binEnds[b]
 
-                var peakMag = 0f
+                var peakMagSq = 0f
                 for (bin in binStart..binEnd) {
-                    val mag = sqrt(real[bin] * real[bin] + imag[bin] * imag[bin]) * scale
-                    if (mag > peakMag) peakMag = mag
+                    val r = real[bin]
+                    val im = imag[bin]
+                    val magSq = r * r + im * im
+                    if (magSq > peakMagSq) peakMagSq = magSq
                 }
 
+                val peakMag = sqrt(peakMagSq) * scale
                 if (peakMag <= 1e-6f) {
-                    bands[b] = 0f
+                    outBands[b] = 0f
                 } else {
                     // Convert to perceptual dBFS mapped from [-56 dB .. -4 dB] -> [0f .. 1f]
                     val db = 20f * log10(peakMag)
                     // Gentle high-frequency tilt compensation (+0 to +6 dB) for visual balance
-                    val tiltDb = (b.toFloat() / max(1, bandCount - 1)) * 6f
+                    val tiltDb = if (useDefaultTilt) defaultTiltDbLut[b] else (b / tiltDenom) * 6f
                     val normalized = ((db + tiltDb + 56f) / 52f).coerceIn(0f, 1f)
-                    bands[b] = normalized.pow(1.15f)
+                    outBands[b] = normalized.pow(1.15f)
                 }
             }
-            return bands
         }
 
         fun computeRms(samples: FloatArray): Float {
@@ -190,16 +298,30 @@ class SpectrumAudioProcessor : BaseAudioProcessor() {
     private val _spectrumFlow = MutableStateFlow(SpectrumFrame.EMPTY)
     val spectrumFlow: StateFlow<SpectrumFrame> = _spectrumFlow.asStateFlow()
 
+    // Pre-allocated audio-thread buffers (reused across every 33ms FFT frame)
     private val ringBuffer = FloatArray(FFT_SIZE)
     private val snapshot = FloatArray(FFT_SIZE)
+    private val realScratch = FloatArray(FFT_SIZE)
+    private val imagScratch = FloatArray(FFT_SIZE)
+    private val rawBandsScratch = FloatArray(BAND_COUNT)
     private val smoothedBands = FloatArray(BAND_COUNT)
+    private val binStartsLut = IntArray(BAND_COUNT)
+    private val binEndsLut = IntArray(BAND_COUNT)
+
+    private var cachedSampleRate = -1
     private var smoothedRms = 0f
     private var ringIndex = 0
     private var lastEmitMs = 0L
+    private var hasActiveEmission = false
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
         // Support standard 16-bit PCM cleanly; pass other encodings through untouched.
         return if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT && inputAudioFormat.channelCount > 0) {
+            val sr = inputAudioFormat.sampleRate.coerceAtLeast(8000)
+            if (sr != cachedSampleRate) {
+                cachedSampleRate = sr
+                populateBandBinLut(FFT_SIZE, sr, BAND_COUNT, binStartsLut, binEndsLut)
+            }
             inputAudioFormat
         } else {
             AudioFormat.NOT_SET
@@ -210,53 +332,73 @@ class SpectrumAudioProcessor : BaseAudioProcessor() {
         val remaining = inputBuffer.remaining()
         if (remaining <= 0) return
 
-        val channels = inputAudioFormat.channelCount.coerceAtLeast(1)
-        val sampleRate = inputAudioFormat.sampleRate.coerceAtLeast(8000)
-
-        // Tap PCM 16-bit LE frames without advancing the original buffer position before copying
-        val startPos = inputBuffer.position()
-        val frameBytes = channels * 2
-        val frameCount = remaining / frameBytes
-        var offset = startPos
-
-        for (f in 0 until frameCount) {
-            var monoSum = 0f
-            for (ch in 0 until channels) {
-                val lo = inputBuffer.get(offset).toInt() and 0xFF
-                val hi = inputBuffer.get(offset + 1).toInt()
-                val sample = ((hi shl 8) or lo).toShort()
-                monoSum += sample / 32768f
-                offset += 2
+        // Skip PCM tapping and FFT DSP completely when no UI is collecting the spectrum
+        if (_spectrumFlow.subscriptionCount.value > 0) {
+            val channels = inputAudioFormat.channelCount.coerceAtLeast(1)
+            val sampleRate = inputAudioFormat.sampleRate.coerceAtLeast(8000)
+            if (sampleRate != cachedSampleRate) {
+                cachedSampleRate = sampleRate
+                populateBandBinLut(FFT_SIZE, sampleRate, BAND_COUNT, binStartsLut, binEndsLut)
             }
-            ringBuffer[ringIndex] = monoSum / channels
-            ringIndex = (ringIndex + 1) and (FFT_SIZE - 1)
-        }
 
-        // Emit throttled FFT snapshot (~30 fps)
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastEmitMs >= EMIT_INTERVAL_MS) {
-            lastEmitMs = now
-            var readIdx = ringIndex
-            for (i in 0 until FFT_SIZE) {
-                snapshot[i] = ringBuffer[readIdx]
-                readIdx = (readIdx + 1) and (FFT_SIZE - 1)
+            // Tap PCM 16-bit LE frames without advancing the original buffer position before copying
+            val startPos = inputBuffer.position()
+            val frameBytes = channels * 2
+            val frameCount = remaining / frameBytes
+            val invChannels = 1f / channels
+            val normFactor = invChannels / 32768f
+            var offset = startPos
+
+            for (f in 0 until frameCount) {
+                var monoSum = 0
+                for (ch in 0 until channels) {
+                    val lo = inputBuffer.get(offset).toInt() and 0xFF
+                    val hi = inputBuffer.get(offset + 1).toInt()
+                    monoSum += ((hi shl 8) or lo).toShort().toInt()
+                    offset += 2
+                }
+                ringBuffer[ringIndex] = monoSum * normFactor
+                ringIndex = (ringIndex + 1) and (FFT_SIZE - 1)
             }
-            val rawBands = computeSpectrumBands(snapshot, sampleRate, BAND_COUNT)
-            val rawRms = computeRms(snapshot)
 
-            for (i in 0 until BAND_COUNT) {
-                val target = rawBands[i]
-                val prev = smoothedBands[i]
-                val alpha = if (target > prev) ATTACK_ALPHA else DECAY_ALPHA
-                smoothedBands[i] = prev + (target - prev) * alpha
+            // Emit throttled FFT snapshot (~30 fps)
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastEmitMs >= EMIT_INTERVAL_MS) {
+                lastEmitMs = now
+                var readIdx = ringIndex
+                for (i in 0 until FFT_SIZE) {
+                    snapshot[i] = ringBuffer[readIdx]
+                    readIdx = (readIdx + 1) and (FFT_SIZE - 1)
+                }
+
+                computeSpectrumBandsInto(
+                    samples = snapshot,
+                    bandCount = BAND_COUNT,
+                    real = realScratch,
+                    imag = imagScratch,
+                    outBands = rawBandsScratch,
+                    binStarts = binStartsLut,
+                    binEnds = binEndsLut
+                )
+                val rawRms = computeRms(snapshot)
+
+                for (i in 0 until BAND_COUNT) {
+                    val target = rawBandsScratch[i]
+                    val prev = smoothedBands[i]
+                    val alpha = if (target > prev) ATTACK_ALPHA else DECAY_ALPHA
+                    smoothedBands[i] = prev + (target - prev) * alpha
+                }
+                val rmsAlpha = if (rawRms > smoothedRms) ATTACK_ALPHA else DECAY_ALPHA
+                smoothedRms += (rawRms - smoothedRms) * rmsAlpha
+
+                hasActiveEmission = true
+                _spectrumFlow.value = SpectrumFrame(
+                    bands = smoothedBands.copyOf(),
+                    rms = min(1f, smoothedRms * 2.2f)
+                )
             }
-            val rmsAlpha = if (rawRms > smoothedRms) ATTACK_ALPHA else DECAY_ALPHA
-            smoothedRms += (rawRms - smoothedRms) * rmsAlpha
-
-            _spectrumFlow.value = SpectrumFrame(
-                bands = smoothedBands.copyOf(),
-                rms = min(1f, smoothedRms * 2.2f)
-            )
+        } else if (hasActiveEmission) {
+            resetSpectrum()
         }
 
         // Pass audio through bit-identically
@@ -272,12 +414,14 @@ class SpectrumAudioProcessor : BaseAudioProcessor() {
     override fun onReset() {
         ringBuffer.fill(0f)
         ringIndex = 0
+        cachedSampleRate = -1
         resetSpectrum()
     }
 
     fun resetSpectrum() {
         smoothedBands.fill(0f)
         smoothedRms = 0f
+        hasActiveEmission = false
         _spectrumFlow.value = SpectrumFrame.EMPTY
     }
 }

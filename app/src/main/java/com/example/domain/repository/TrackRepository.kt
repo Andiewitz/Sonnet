@@ -9,5 +9,5 @@ interface TrackRepository {
     fun getLeastPlayedTracks(): Flow<List<Track>>
     fun getRecentTracks(): Flow<List<Track>>
     suspend fun getTrackById(id: Long): Track?
-    suspend fun scanDeviceForTracks()
+    suspend fun scanDeviceForTracks(force: Boolean = false)
 }

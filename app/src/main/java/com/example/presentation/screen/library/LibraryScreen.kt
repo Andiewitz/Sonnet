@@ -140,7 +140,7 @@ fun LibraryScreen(
         if (isGranted) {
             coroutineScope.launch {
                 withContext(Dispatchers.IO) {
-                    appContainer.trackRepository.scanDeviceForTracks()
+                    appContainer.trackRepository.scanDeviceForTracks(force = true)
                 }
             }
         }
@@ -168,7 +168,7 @@ fun LibraryScreen(
                 isScanningMedia = true
                 try {
                     withContext(Dispatchers.IO) {
-                        appContainer.trackRepository.scanDeviceForTracks()
+                        appContainer.trackRepository.scanDeviceForTracks(force = true)
                     }
                     snackbarHostState.showSnackbar(scanSuccessMsg)
                 } catch (e: Exception) {

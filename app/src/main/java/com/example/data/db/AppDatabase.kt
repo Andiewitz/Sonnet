@@ -22,7 +22,7 @@ import com.example.data.db.entity.TrackNoteEntity
         PlayHistoryEntity::class,
         TrackNoteEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -53,6 +53,20 @@ abstract class AppDatabase : RoomDatabase() {
                         PRIMARY KEY(`trackId`)
                     )
                     """.trimIndent()
+                )
+            }
+        }
+
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_playlist_track_trackId` ON `playlist_track` (`trackId`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_play_history_trackId_playedAt` ON `play_history` (`trackId`, `playedAt`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_play_history_playedAt` ON `play_history` (`playedAt`)"
                 )
             }
         }

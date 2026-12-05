@@ -69,7 +69,7 @@ class LibraryViewModel(
                 id = -1L,
                 name = "All Songs",
                 trackCount = trackList.size,
-                artworkUris = trackList.mapNotNull { it.albumArtUri }.take(4)
+                artworkUris = trackList.asSequence().mapNotNull { it.albumArtUri }.take(4).toList()
             )
         ) + playlistList
     }.flowOn(Dispatchers.Default)
@@ -86,23 +86,30 @@ class LibraryViewModel(
                     tracks = albumTracks
                 )
             }
-            .sortedBy { it.title.lowercase() }
+            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val allArtists: StateFlow<List<Artist>> = tracks.map { trackList ->
         trackList.groupBy { it.artist }
             .map { (artistName, artistTracks) ->
-                val albumsCount = artistTracks.map { it.album }.distinct().size
+                val uniqueAlbums = HashSet<String>()
+                var firstArtwork: String? = null
+                for (track in artistTracks) {
+                    uniqueAlbums.add(track.album)
+                    if (firstArtwork == null && track.albumArtUri != null) {
+                        firstArtwork = track.albumArtUri
+                    }
+                }
                 Artist(
                     name = artistName,
                     trackCount = artistTracks.size,
-                    albumCount = albumsCount,
-                    artworkUri = artistTracks.firstOrNull { it.albumArtUri != null }?.albumArtUri,
+                    albumCount = uniqueAlbums.size,
+                    artworkUri = firstArtwork,
                     tracks = artistTracks
                 )
             }
-            .sortedBy { it.name.lowercase() }
+            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 

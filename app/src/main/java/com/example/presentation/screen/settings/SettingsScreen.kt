@@ -451,7 +451,7 @@ fun SettingsScreen(navController: NavController) {
                                         isScanningMedia = true
                                         try {
                                             withContext(Dispatchers.IO) {
-                                                appContainer.trackRepository.scanDeviceForTracks()
+                                                appContainer.trackRepository.scanDeviceForTracks(force = true)
                                             }
                                             snackbarHostState.showSnackbar(scanCompleteMsg)
                                         } catch (e: Exception) {
