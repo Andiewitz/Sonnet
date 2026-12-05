@@ -28,10 +28,10 @@ val Lime800 = Color(0xFF496800)
 val Lime900 = Color(0xFF324800)
 val Lime950 = Color(0xFF1B2800)           // --support-bg (dark badge fill)
 
-val SupportColor = Lime400
-val SupportText = Lime400
-val SupportBg = Lime950
-val OnSupportBg = Lime400
+val SupportColor = TintBlue
+val SupportText = TextSecondary
+val SupportBg = Surface2
+val OnSupportBg = TextPrimary
 
 // Status Colors (Separate from Lime)
 val DangerColor = Color(0xFFFF453A)       // --danger

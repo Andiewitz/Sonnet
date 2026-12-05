@@ -212,19 +212,21 @@ fun LibraryScreen(
                     if (reducedMotion) {
                         fadeIn(SonnetMotion.reducedFadeTween()) togetherWith fadeOut(SonnetMotion.reducedFadeTween())
                     } else if (targetState != null && initialState == null) {
-                        (slideInHorizontally(tween(220, easing = decelerateEasing)) { it / 4 } +
-                            fadeIn(tween(180)))
+                        (slideInHorizontally(tween(300, easing = decelerateEasing)) { it } +
+                            fadeIn(tween(240)))
                             .togetherWith(
-                                slideOutHorizontally(tween(180)) { -it / 8 } + fadeOut(tween(140))
+                                slideOutHorizontally(tween(300, easing = decelerateEasing)) { -(it * 0.25f).toInt() } +
+                                    fadeOut(tween(240))
                             )
                     } else if (targetState == null && initialState != null) {
-                        (slideInHorizontally(tween(220, easing = decelerateEasing)) { -it / 8 } +
-                            fadeIn(tween(180)))
+                        (slideInHorizontally(tween(300, easing = decelerateEasing)) { -(it * 0.25f).toInt() } +
+                            fadeIn(tween(240)))
                             .togetherWith(
-                                slideOutHorizontally(tween(180)) { it / 4 } + fadeOut(tween(140))
+                                slideOutHorizontally(tween(300, easing = decelerateEasing)) { it } +
+                                    fadeOut(tween(240))
                             )
                     } else {
-                        fadeIn(tween(180)).togetherWith(fadeOut(tween(140)))
+                        fadeIn(tween(240)).togetherWith(fadeOut(tween(200)))
                     }
                 },
                 label = "library_navigation"

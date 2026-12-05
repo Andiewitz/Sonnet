@@ -92,7 +92,6 @@ import com.example.presentation.theme.SeparatorColor
 import com.example.presentation.theme.SonnetHapticType
 import com.example.presentation.theme.SonnetIcons
 import com.example.presentation.theme.SonnetMotion
-import com.example.presentation.theme.SupportBadge
 import com.example.presentation.theme.Surface1
 import com.example.presentation.theme.Surface2
 import com.example.presentation.theme.Surface3
@@ -279,7 +278,11 @@ fun SettingsScreen(navController: NavController) {
                             Spacer(modifier = Modifier.width(8.dp))
 
                             if (isEqEnabled) {
-                                SupportBadge(label = currentEqPreset.displayName.uppercase())
+                                Text(
+                                    text = currentEqPreset.displayName,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = TintBlue
+                                )
                             } else {
                                 Text(
                                     text = stringResource(R.string.settings_equalizer_off),

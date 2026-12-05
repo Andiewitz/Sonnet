@@ -212,6 +212,14 @@ class MainActivity : ComponentActivity() {
                                 scaleY = backgroundScale
                             }
                     ) {
+                        val tabOrder = remember {
+                            mapOf(
+                                "home" to 0,
+                                "library" to 1,
+                                "settings" to 2,
+                                "search" to 3
+                            )
+                        }
                         NavHost(
                         navController = navController,
                         startDestination = "home",
@@ -221,18 +229,22 @@ class MainActivity : ComponentActivity() {
                             } else {
                                 val targetRoute = targetState.destination.route ?: ""
                                 val initialRoute = initialState.destination.route ?: ""
-                                val isTabSwitch = (initialRoute in listOf("home", "library", "search", "settings")) &&
-                                        (targetRoute in listOf("home", "library", "search", "settings"))
+                                val initialIdx = tabOrder[initialRoute]
+                                val targetIdx = tabOrder[targetRoute]
 
-                                if (isTabSwitch) {
-                                    fadeIn(animationSpec = tween(220, easing = LinearOutSlowInEasing)) +
-                                            scaleIn(initialScale = 0.98f, animationSpec = tween(220, easing = LinearOutSlowInEasing))
+                                if (initialIdx != null && targetIdx != null) {
+                                    val direction = if (targetIdx >= initialIdx) 1 else -1
+                                    fadeIn(animationSpec = tween(240, easing = LinearOutSlowInEasing)) +
+                                        slideInHorizontally(
+                                            initialOffsetX = { fullWidth -> direction * fullWidth },
+                                            animationSpec = tween(300, easing = SnappyDecelerateEasing)
+                                        )
                                 } else {
-                                    fadeIn(animationSpec = tween(220)) +
-                                            slideInHorizontally(
-                                                initialOffsetX = { (it * 0.25f).toInt() },
-                                                animationSpec = tween(260, easing = SnappyDecelerateEasing)
-                                            )
+                                    fadeIn(animationSpec = tween(240, easing = LinearOutSlowInEasing)) +
+                                        slideInHorizontally(
+                                            initialOffsetX = { fullWidth -> fullWidth },
+                                            animationSpec = tween(300, easing = SnappyDecelerateEasing)
+                                        )
                                 }
                             }
                         },
@@ -242,18 +254,22 @@ class MainActivity : ComponentActivity() {
                             } else {
                                 val targetRoute = targetState.destination.route ?: ""
                                 val initialRoute = initialState.destination.route ?: ""
-                                val isTabSwitch = (initialRoute in listOf("home", "library", "search", "settings")) &&
-                                         (targetRoute in listOf("home", "library", "search", "settings"))
+                                val initialIdx = tabOrder[initialRoute]
+                                val targetIdx = tabOrder[targetRoute]
 
-                                if (isTabSwitch) {
-                                    fadeOut(animationSpec = tween(160, easing = FastOutLinearInEasing)) +
-                                            scaleOut(targetScale = 0.98f, animationSpec = tween(160, easing = FastOutLinearInEasing))
+                                if (initialIdx != null && targetIdx != null) {
+                                    val direction = if (targetIdx >= initialIdx) -1 else 1
+                                    fadeOut(animationSpec = tween(220, easing = FastOutLinearInEasing)) +
+                                        slideOutHorizontally(
+                                            targetOffsetX = { fullWidth -> direction * fullWidth },
+                                            animationSpec = tween(300, easing = SnappyDecelerateEasing)
+                                        )
                                 } else {
-                                    fadeOut(animationSpec = tween(180)) +
-                                            slideOutHorizontally(
-                                                targetOffsetX = { -(it * 0.15f).toInt() },
-                                                animationSpec = tween(260, easing = SnappyDecelerateEasing)
-                                            )
+                                    fadeOut(animationSpec = tween(260, easing = FastOutLinearInEasing)) +
+                                        slideOutHorizontally(
+                                            targetOffsetX = { fullWidth -> -(fullWidth * 0.25f).toInt() },
+                                            animationSpec = tween(300, easing = SnappyDecelerateEasing)
+                                        )
                                 }
                             }
                         },
@@ -263,18 +279,22 @@ class MainActivity : ComponentActivity() {
                             } else {
                                 val initialRoute = initialState.destination.route ?: ""
                                 val targetRoute = targetState.destination.route ?: ""
-                                val isTabSwitch = (initialRoute in listOf("home", "library", "search", "settings")) &&
-                                         (targetRoute in listOf("home", "library", "search", "settings"))
+                                val initialIdx = tabOrder[initialRoute]
+                                val targetIdx = tabOrder[targetRoute]
 
-                                if (isTabSwitch) {
-                                    fadeIn(animationSpec = tween(220, easing = LinearOutSlowInEasing)) +
-                                            scaleIn(initialScale = 0.98f, animationSpec = tween(220, easing = LinearOutSlowInEasing))
+                                if (initialIdx != null && targetIdx != null) {
+                                    val direction = if (targetIdx >= initialIdx) 1 else -1
+                                    fadeIn(animationSpec = tween(240, easing = LinearOutSlowInEasing)) +
+                                        slideInHorizontally(
+                                            initialOffsetX = { fullWidth -> direction * fullWidth },
+                                            animationSpec = tween(300, easing = SnappyDecelerateEasing)
+                                        )
                                 } else {
-                                    fadeIn(animationSpec = tween(220)) +
-                                            slideInHorizontally(
-                                                initialOffsetX = { -(it * 0.15f).toInt() },
-                                                animationSpec = tween(260, easing = SnappyDecelerateEasing)
-                                            )
+                                    fadeIn(animationSpec = tween(260, easing = LinearOutSlowInEasing)) +
+                                        slideInHorizontally(
+                                            initialOffsetX = { fullWidth -> -(fullWidth * 0.25f).toInt() },
+                                            animationSpec = tween(300, easing = SnappyDecelerateEasing)
+                                        )
                                 }
                             }
                         },
@@ -284,18 +304,22 @@ class MainActivity : ComponentActivity() {
                             } else {
                                 val initialRoute = initialState.destination.route ?: ""
                                 val targetRoute = targetState.destination.route ?: ""
-                                val isTabSwitch = (initialRoute in listOf("home", "library", "search", "settings")) &&
-                                         (targetRoute in listOf("home", "library", "search", "settings"))
+                                val initialIdx = tabOrder[initialRoute]
+                                val targetIdx = tabOrder[targetRoute]
 
-                                if (isTabSwitch) {
-                                    fadeOut(animationSpec = tween(160, easing = FastOutLinearInEasing)) +
-                                            scaleOut(targetScale = 0.98f, animationSpec = tween(160, easing = FastOutLinearInEasing))
+                                if (initialIdx != null && targetIdx != null) {
+                                    val direction = if (targetIdx >= initialIdx) -1 else 1
+                                    fadeOut(animationSpec = tween(220, easing = FastOutLinearInEasing)) +
+                                        slideOutHorizontally(
+                                            targetOffsetX = { fullWidth -> direction * fullWidth },
+                                            animationSpec = tween(300, easing = SnappyDecelerateEasing)
+                                        )
                                 } else {
-                                    fadeOut(animationSpec = tween(180)) +
-                                            slideOutHorizontally(
-                                                targetOffsetX = { (it * 0.25f).toInt() },
-                                                animationSpec = tween(260, easing = SnappyDecelerateEasing)
-                                            )
+                                    fadeOut(animationSpec = tween(240, easing = FastOutLinearInEasing)) +
+                                        slideOutHorizontally(
+                                            targetOffsetX = { fullWidth -> fullWidth },
+                                            animationSpec = tween(300, easing = SnappyDecelerateEasing)
+                                        )
                                 }
                             }
                         }

@@ -43,7 +43,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.domain.model.Track
-import com.example.presentation.theme.Lime400
 import com.example.presentation.theme.LocalMotionSettings
 import com.example.presentation.theme.LocalSonnetHaptics
 import com.example.presentation.theme.MonoTextStyle
@@ -51,6 +50,7 @@ import com.example.presentation.theme.Radius2
 import com.example.presentation.theme.SonnetIcons
 import com.example.presentation.theme.TextPrimary
 import com.example.presentation.theme.TextSecondary
+import com.example.presentation.theme.TintBlue
 import com.example.presentation.theme.sonnetPressScale
 import java.util.Locale
 
@@ -62,7 +62,7 @@ import java.util.Locale
 @Composable
 fun AnimatedEqualizerWaveIndicator(
     modifier: Modifier = Modifier,
-    color: Color = Lime400,
+    color: Color = TintBlue,
     isPaused: Boolean = false
 ) {
     val reducedMotion = LocalMotionSettings.current.reducedMotion
@@ -199,7 +199,7 @@ fun TrackItem(
                     contentAlignment = Alignment.Center
                 ) {
                     AnimatedEqualizerWaveIndicator(
-                        color = Lime400,
+                        color = TintBlue,
                         isPaused = isPlaybackPaused
                     )
                 }

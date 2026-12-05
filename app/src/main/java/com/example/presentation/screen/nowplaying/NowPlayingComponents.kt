@@ -84,7 +84,6 @@ import com.example.presentation.component.AnimatedEqualizerWaveIndicator
 import com.example.presentation.component.EqualizerIcon
 import com.example.presentation.component.formatTrackDuration
 import com.example.presentation.theme.ArtShadow
-import com.example.presentation.theme.Lime400
 import com.example.presentation.theme.LocalMotionSettings
 import com.example.presentation.theme.LocalSonnetHaptics
 import com.example.presentation.theme.MonoTextStyle
@@ -97,6 +96,7 @@ import com.example.presentation.theme.SonnetMotion
 import com.example.presentation.theme.Surface2
 import com.example.presentation.theme.TextPrimary
 import com.example.presentation.theme.TextSecondary
+import com.example.presentation.theme.TintBlue
 import com.example.presentation.theme.sonnetClickable
 import com.example.presentation.theme.sonnetPressScale
 import kotlin.math.roundToInt
@@ -555,7 +555,7 @@ private fun QueueTrackRow(
                     contentAlignment = Alignment.Center
                 ) {
                     AnimatedEqualizerWaveIndicator(
-                        color = Lime400,
+                        color = TintBlue,
                         isPaused = isPlaybackPaused
                     )
                 }
@@ -1042,7 +1042,7 @@ internal fun BottomUtilityRow(
                         modifier = Modifier
                             .size(4.dp)
                             .clip(CircleShape)
-                            .background(Lime400)
+                            .background(TintBlue)
                     )
                 }
             }

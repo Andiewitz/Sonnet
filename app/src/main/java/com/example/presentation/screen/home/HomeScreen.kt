@@ -70,7 +70,6 @@ import com.example.presentation.component.TrackItem
 import com.example.presentation.component.TrackItemSkeleton
 import com.example.presentation.theme.BgPrimary
 import com.example.presentation.theme.CuratedTitleStyle
-import com.example.presentation.theme.Lime400
 import com.example.presentation.theme.LocalMotionSettings
 import com.example.presentation.theme.LocalSonnetHaptics
 import com.example.presentation.theme.MonoTextStyle
@@ -83,6 +82,7 @@ import com.example.presentation.theme.Surface1
 import com.example.presentation.theme.Surface2
 import com.example.presentation.theme.TextPrimary
 import com.example.presentation.theme.TextSecondary
+import com.example.presentation.theme.TintBlue
 import com.example.presentation.theme.asCuratedTitle
 import com.example.presentation.theme.sonnetClickable
 import com.example.presentation.theme.sonnetPressScale
@@ -198,7 +198,7 @@ fun HomeScreen(navController: NavController) {
                                             .padding(top = 4.dp, end = 4.dp)
                                             .size(8.dp)
                                             .clip(CircleShape)
-                                            .background(Lime400)
+                                            .background(TintBlue)
                                     )
                                 }
                             }
@@ -461,7 +461,7 @@ fun RecentTrackCard(
                     contentAlignment = Alignment.Center
                 ) {
                     AnimatedEqualizerWaveIndicator(
-                        color = Lime400,
+                        color = TintBlue,
                         isPaused = isPaused
                     )
                 }

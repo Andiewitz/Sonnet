@@ -217,6 +217,10 @@ class AudioPlayer(
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _isPlaying.value = isPlaying
                 if (isPlaying) {
+                    val sessionId = player.audioSessionId
+                    if (sessionId != C.AUDIO_SESSION_ID_UNSET && sessionId > 0) {
+                        equalizerManager.ensureSessionBound(sessionId)
+                    }
                     startPlaybackService()
                     startProgressTracker()
                 } else {

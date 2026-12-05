@@ -160,4 +160,34 @@ class ExampleUnitTest {
         navigable.removeListener(listener)
         verify(exactly = 1) { rawPlayer.removeListener(capturedListener.captured) }
     }
+
+    @Test
+    fun testEqualizerManagerPresetAndCustomBandUpdates() = runTest {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val ds = UserPreferencesDataStore(context)
+        val eqManager = com.example.player.EqualizerManager(context, ds, this)
+
+        eqManager.selectPreset(com.example.player.EqualizerPreset.ROCK)
+        assertEquals(com.example.player.EqualizerPreset.ROCK, eqManager.currentPreset.value)
+        assertEquals(45, eqManager.bassLevel.value)
+        assertEquals(30, eqManager.virtualizerLevel.value)
+        assertEquals(listOf(70, 30, -35, 55, 80), eqManager.bandGains.value)
+
+        // Adjusting any band switches preset cleanly to CUSTOM and clamps [-120, 120]
+        eqManager.setBandGain(0, 150)
+        assertEquals(com.example.player.EqualizerPreset.CUSTOM, eqManager.currentPreset.value)
+        assertEquals(120, eqManager.bandGains.value[0])
+
+        eqManager.setBandGain(4, -200)
+        assertEquals(-120, eqManager.bandGains.value[4])
+
+        // Toggle bypass & re-enable preserves custom gains
+        eqManager.setEnabled(false)
+        assertFalse(eqManager.isEnabled.value)
+        eqManager.setEnabled(true)
+        assertTrue(eqManager.isEnabled.value)
+        assertEquals(120, eqManager.bandGains.value[0])
+
+        eqManager.release()
+    }
 }
