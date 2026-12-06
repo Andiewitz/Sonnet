@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -43,6 +44,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -50,8 +53,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,18 +78,25 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import com.example.SonnetApplication
+import com.example.R
 import com.example.domain.model.Track
 import com.example.presentation.component.AddToPlaylistDialog
 import com.example.presentation.component.AlbumArt
+import com.example.presentation.component.DeletePlaylistConfirmSheet
 import com.example.presentation.component.PlaylistArtwork
 import com.example.presentation.component.PlaylistCoverPresets
+import com.example.presentation.component.PlaylistEditorModal
 import com.example.presentation.component.SonnetBottomSheet
+import com.example.presentation.component.SonnetFrostedMenu
+import com.example.presentation.component.SonnetFrostedMenuOption
 import com.example.presentation.component.SonnetSheetHeader
 import com.example.presentation.component.TrackActionSheet
 import com.example.presentation.component.TrackItem
+import com.example.presentation.component.deleteInternalPlaylistCover
 import com.example.presentation.theme.ArtShadow
 import com.example.presentation.theme.BgPrimary
 import com.example.presentation.theme.GlassBg
+import com.example.presentation.theme.LiquidGlassIconButton
 import com.example.presentation.theme.LiquidGlassSurface
 import com.example.presentation.theme.LocalMotionSettings
 import com.example.presentation.theme.LocalSonnetHaptics
@@ -120,6 +133,8 @@ fun PlaylistDetailScreen(
             appContainer.getTracksForPlaylistUseCase,
             appContainer.addToPlaylistUseCase,
             appContainer.removeFromPlaylistUseCase,
+            appContainer.updatePlaylistUseCase,
+            appContainer.deletePlaylistUseCase,
             appContainer.audioPlayer
         )
     )
@@ -132,6 +147,12 @@ fun PlaylistDetailScreen(
     var actionTrack by remember { mutableStateOf<Track?>(null) }
     var trackToAdd by remember { mutableStateOf<Track?>(null) }
     var showAddSongsSheet by rememberSaveable { mutableStateOf(false) }
+    var showPlaylistMenu by remember { mutableStateOf(false) }
+    var showEditModal by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
 
     val playlistMeta by remember(playlistId) {
         appContainer.playlistRepository.getPlaylistById(playlistId)
@@ -158,9 +179,19 @@ fun PlaylistDetailScreen(
     val artworkTint = presetCover?.ambientGlow?.copy(alpha = 0.28f) ?: sampledTint
     val haptics = LocalSonnetHaptics.current
 
+    val resolvedName = playlistMeta?.name?.takeIf { it.isNotBlank() } ?: playlistName
+
     Scaffold(
         containerColor = BgPrimary,
-        contentWindowInsets = WindowInsets(0.dp)
+        contentWindowInsets = WindowInsets(0.dp),
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .padding(bottom = 148.dp)
+            )
+        }
     ) { padding ->
         Box(
             modifier = Modifier
@@ -189,30 +220,60 @@ fun PlaylistDetailScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .statusBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                            .padding(horizontal = 13.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val backInteraction = remember { MutableInteractionSource() }
-                        LiquidGlassSurface(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .sonnetPressScale(backInteraction, scaleDown = 0.90f)
-                                .testTag("playlist_back_button"),
-                            shape = CircleShape,
-                            elevation = 8.dp
+                        LiquidGlassIconButton(
+                            onClick = { navController.popBackStack() },
+                            modifier = Modifier.testTag("playlist_back_button")
                         ) {
-                            IconButton(
-                                onClick = {
-                                    haptics.tap()
-                                    navController.popBackStack()
-                                },
-                                interactionSource = backInteraction,
-                                modifier = Modifier.fillMaxSize()
-                            ) {
-                                Icon(
-                                    imageVector = SonnetIcons.ChevronLeft,
-                                    contentDescription = "Back",
-                                    tint = TextPrimary
+                            Icon(
+                                imageVector = SonnetIcons.ChevronLeft,
+                                contentDescription = "Back",
+                                tint = TextPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        if (playlistId > 0L) {
+                            Box {
+                                LiquidGlassIconButton(
+                                    onClick = { showPlaylistMenu = true },
+                                    modifier = Modifier.testTag("playlist_more_button")
+                                ) {
+                                    Icon(
+                                        imageVector = SonnetIcons.Ellipsis,
+                                        contentDescription = stringResource(R.string.playlist_more_options_cd),
+                                        tint = TextPrimary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+
+                                SonnetFrostedMenu(
+                                    expanded = showPlaylistMenu,
+                                    onDismissRequest = { showPlaylistMenu = false },
+                                    options = listOf(
+                                        SonnetFrostedMenuOption(
+                                            label = stringResource(R.string.playlist_action_edit),
+                                            leadingIcon = SonnetIcons.NoteEdit,
+                                            testTag = "playlist_menu_edit",
+                                            onClick = { showEditModal = true }
+                                        ),
+                                        SonnetFrostedMenuOption(
+                                            label = stringResource(R.string.playlist_action_add_songs),
+                                            leadingIcon = SonnetIcons.Plus,
+                                            testTag = "playlist_menu_add_songs",
+                                            onClick = { showAddSongsSheet = true }
+                                        ),
+                                        SonnetFrostedMenuOption(
+                                            label = stringResource(R.string.playlist_action_delete),
+                                            leadingIcon = SonnetIcons.Trash,
+                                            isDestructive = true,
+                                            testTag = "playlist_menu_delete",
+                                            onClick = { showDeleteConfirm = true }
+                                        )
+                                    )
                                 )
                             }
                         }
@@ -474,11 +535,52 @@ fun PlaylistDetailScreen(
 
     if (showAddSongsSheet) {
         AddSongsToPlaylistSheet(
-            playlistName = playlistName,
+            playlistName = resolvedName,
             existingTrackIds = tracks.map { it.id }.toSet(),
             allTracks = allTracks,
             onAddTrack = { trackId -> viewModel.addTrackToPlaylist(trackId) },
             onDismiss = { showAddSongsSheet = false }
+        )
+    }
+
+    if (showEditModal && playlistId > 0L) {
+        PlaylistEditorModal(
+            isEditMode = true,
+            initialName = resolvedName,
+            initialDescription = playlistMeta?.description.orEmpty(),
+            initialCustomCoverUri = customCoverUri,
+            tracks = tracks,
+            onDismiss = { showEditModal = false },
+            onSave = { newName, newDesc, newCoverUri, removedIds ->
+                viewModel.updatePlaylist(
+                    name = newName,
+                    description = newDesc,
+                    customCoverUri = newCoverUri,
+                    removedTrackIds = removedIds
+                )
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        context.getString(R.string.playlist_updated_snackbar, newName)
+                    )
+                }
+            },
+            onRequestDelete = { showDeleteConfirm = true }
+        )
+    }
+
+    if (showDeleteConfirm && playlistId > 0L) {
+        DeletePlaylistConfirmSheet(
+            playlistName = resolvedName,
+            trackCount = tracks.size,
+            onDismiss = { showDeleteConfirm = false },
+            onConfirmDelete = {
+                val coverToClean = customCoverUri
+                showEditModal = false
+                viewModel.deletePlaylist {
+                    scope.launch { deleteInternalPlaylistCover(context, coverToClean) }
+                    navController.popBackStack()
+                }
+            }
         )
     }
 }

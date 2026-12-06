@@ -7,7 +7,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -35,7 +34,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -86,6 +84,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.palette.graphics.Palette
 import com.example.R
+import com.example.domain.model.Track
 import com.example.presentation.theme.BgPrimary
 import com.example.presentation.theme.LiquidGlassIconButton
 import com.example.presentation.theme.LiquidGlassSurface
@@ -110,7 +109,8 @@ import kotlinx.coroutines.withContext
 private sealed interface DraftPlaylistCover {
     data object Auto : DraftPlaylistCover
     data class Preset(val preset: PlaylistCoverPreset) : DraftPlaylistCover
-    data class Photo(val uri: Uri) : DraftPlaylistCover
+    data class ExistingPhoto(val uriString: String) : DraftPlaylistCover
+    data class PickedPhoto(val uri: Uri) : DraftPlaylistCover
 }
 
 private val CoverCardShape = RoundedCornerShape(28.dp)
@@ -123,10 +123,40 @@ private val CoverRimBrush = Brush.linearGradient(
 )
 private val DefaultAmbientColor = Color(0xFF4C515C)
 
+private fun initialDraftCover(customCoverUri: String?): DraftPlaylistCover {
+    val clean = customCoverUri?.takeIf { it.isNotBlank() } ?: return DraftPlaylistCover.Auto
+    val preset = PlaylistCoverPresets.fromUri(clean)
+    return if (preset != null) {
+        DraftPlaylistCover.Preset(preset)
+    } else {
+        DraftPlaylistCover.ExistingPhoto(clean)
+    }
+}
+
 @Composable
 fun CreatePlaylistSheet(
     onDismiss: () -> Unit,
     onCreate: (name: String, description: String, customCoverUri: String?) -> Unit
+) {
+    PlaylistEditorModal(
+        isEditMode = false,
+        onDismiss = onDismiss,
+        onSave = { name, description, customCoverUri, _ ->
+            onCreate(name, description, customCoverUri)
+        }
+    )
+}
+
+@Composable
+fun PlaylistEditorModal(
+    isEditMode: Boolean,
+    initialName: String = "",
+    initialDescription: String = "",
+    initialCustomCoverUri: String? = null,
+    tracks: List<Track> = emptyList(),
+    onDismiss: () -> Unit,
+    onSave: (name: String, description: String, customCoverUri: String?, removedTrackIds: List<Long>) -> Unit,
+    onRequestDelete: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -134,18 +164,41 @@ fun CreatePlaylistSheet(
     val reducedMotion = LocalMotionSettings.current.reducedMotion
     val scope = rememberCoroutineScope()
 
-    var playlistName by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var selectedCover by remember { mutableStateOf<DraftPlaylistCover>(DraftPlaylistCover.Auto) }
+    val normalizedInitialCover = remember(initialCustomCoverUri) {
+        initialCustomCoverUri?.takeIf { it.isNotBlank() }
+    }
+    var playlistName by remember(initialName) { mutableStateOf(initialName) }
+    var description by remember(initialDescription) { mutableStateOf(initialDescription) }
+    var selectedCover by remember(normalizedInitialCover) {
+        mutableStateOf(initialDraftCover(normalizedInitialCover))
+    }
+    var removedTrackIds by remember { mutableStateOf<List<Long>>(emptyList()) }
     var extractedPhotoGlow by remember { mutableStateOf<Color?>(null) }
     var isTitleFocused by remember { mutableStateOf(false) }
     var isSaving by remember { mutableStateOf(false) }
 
     val trimmedName = playlistName.trim()
-    val canCreate = trimmedName.isNotEmpty() && !isSaving
-    val titleFocusRequester = remember { FocusRequester() }
+    val trimmedDesc = description.trim()
+    val coverChanged = when (val cover = selectedCover) {
+        DraftPlaylistCover.Auto -> normalizedInitialCover != null
+        is DraftPlaylistCover.Preset -> cover.preset.uri != normalizedInitialCover
+        is DraftPlaylistCover.ExistingPhoto -> cover.uriString != normalizedInitialCover
+        is DraftPlaylistCover.PickedPhoto -> true
+    }
+    val hasChanges = !isEditMode ||
+        trimmedName != initialName.trim() ||
+        trimmedDesc != initialDescription.trim() ||
+        coverChanged ||
+        removedTrackIds.isNotEmpty()
+    val canConfirm = trimmedName.isNotEmpty() && hasChanges && !isSaving
 
+    val titleFocusRequester = remember { FocusRequester() }
     val enterProgress = remember { Animatable(0f) }
+
+    val remainingTrackArtworks = remember(tracks, removedTrackIds) {
+        val removed = removedTrackIds.toSet()
+        tracks.filter { it.id !in removed }.mapNotNull { it.albumArtUri }.take(4)
+    }
 
     fun requestDismiss() {
         if (isSaving) return
@@ -163,8 +216,8 @@ fun CreatePlaylistSheet(
         }
     }
 
-    fun submitPlaylist() {
-        if (!canCreate) return
+    fun submitChanges() {
+        if (!canConfirm) return
         isSaving = true
         focusManager.clearFocus()
         haptics.confirm()
@@ -172,9 +225,13 @@ fun CreatePlaylistSheet(
             val persistedCoverUri = when (val cover = selectedCover) {
                 DraftPlaylistCover.Auto -> null
                 is DraftPlaylistCover.Preset -> cover.preset.uri
-                is DraftPlaylistCover.Photo -> persistPickedPlaylistCover(context, cover.uri)
+                is DraftPlaylistCover.ExistingPhoto -> cover.uriString
+                is DraftPlaylistCover.PickedPhoto -> persistPickedPlaylistCover(context, cover.uri)
             }
-            onCreate(trimmedName, description.trim(), persistedCoverUri)
+            if (isEditMode && normalizedInitialCover != null && normalizedInitialCover != persistedCoverUri) {
+                deleteInternalPlaylistCover(context, normalizedInitialCover)
+            }
+            onSave(trimmedName, trimmedDesc, persistedCoverUri, removedTrackIds)
             enterProgress.animateTo(
                 targetValue = 0f,
                 animationSpec = if (reducedMotion) {
@@ -193,7 +250,7 @@ fun CreatePlaylistSheet(
     ) { uri: Uri? ->
         if (uri != null) {
             haptics.tap()
-            selectedCover = DraftPlaylistCover.Photo(uri)
+            selectedCover = DraftPlaylistCover.PickedPhoto(uri)
         }
     }
 
@@ -206,15 +263,19 @@ fun CreatePlaylistSheet(
     }
 
     LaunchedEffect(selectedCover) {
-        val photoCover = selectedCover as? DraftPlaylistCover.Photo
-        if (photoCover == null) {
+        val sampleUri: Uri? = when (val cover = selectedCover) {
+            is DraftPlaylistCover.PickedPhoto -> cover.uri
+            is DraftPlaylistCover.ExistingPhoto -> runCatching { Uri.parse(cover.uriString) }.getOrNull()
+            else -> null
+        }
+        if (sampleUri == null) {
             extractedPhotoGlow = null
             return@LaunchedEffect
         }
         extractedPhotoGlow = withContext(Dispatchers.IO) {
             runCatching {
                 val opts = BitmapFactory.Options().apply { inSampleSize = 8 }
-                val bmp = context.contentResolver.openInputStream(photoCover.uri)?.use {
+                val bmp = context.contentResolver.openInputStream(sampleUri)?.use {
                     BitmapFactory.decodeStream(it, null, opts)
                 } ?: return@runCatching null
                 val palette = Palette.from(bmp).clearFilters().generate()
@@ -240,24 +301,27 @@ fun CreatePlaylistSheet(
                 tween(durationMillis = 300, easing = SonnetMotion.StandardEasing)
             }
         )
-        delay(80L)
-        runCatching { titleFocusRequester.requestFocus() }
+        // Auto-focus keyboard only for brand-new playlists; keep Edit mode calm so cover & songs are immediately visible.
+        if (!isEditMode) {
+            delay(80L)
+            runCatching { titleFocusRequester.requestFocus() }
+        }
     }
 
     val targetGlowColor = when (val cover = selectedCover) {
         DraftPlaylistCover.Auto -> DefaultAmbientColor
         is DraftPlaylistCover.Preset -> cover.preset.ambientGlow
-        is DraftPlaylistCover.Photo -> extractedPhotoGlow ?: TintBlue
+        is DraftPlaylistCover.ExistingPhoto, is DraftPlaylistCover.PickedPhoto -> extractedPhotoGlow ?: TintBlue
     }
     val ambientGlowColor by animateColorAsState(
         targetValue = targetGlowColor,
         animationSpec = if (reducedMotion) SonnetMotion.reducedFadeTween() else tween(420),
-        label = "create_playlist_ambient_glow"
+        label = "playlist_studio_ambient_glow"
     )
     val underlineColor by animateColorAsState(
         targetValue = if (isTitleFocused) TintBlue else Color.White.copy(alpha = 0.22f),
         animationSpec = if (reducedMotion) SonnetMotion.reducedFadeTween() else SonnetMotion.stateTween(),
-        label = "create_playlist_underline"
+        label = "playlist_studio_underline"
     )
 
     Dialog(
@@ -286,7 +350,7 @@ fun CreatePlaylistSheet(
                 }
                 .background(BgPrimary)
                 .drawBehind {
-                    val glowCenter = Offset(size.width * 0.5f, size.height * 0.30f)
+                    val glowCenter = Offset(size.width * 0.5f, size.height * 0.28f)
                     val primaryRadius = size.minDimension * 0.88f
                     drawCircle(
                         brush = Brush.radialGradient(
@@ -301,8 +365,7 @@ fun CreatePlaylistSheet(
                         radius = primaryRadius,
                         center = glowCenter
                     )
-                    // Subtle secondary offset rim bloom for dimensional warmth
-                    val secondaryCenter = Offset(size.width * 0.34f, size.height * 0.22f)
+                    val secondaryCenter = Offset(size.width * 0.34f, size.height * 0.20f)
                     val secondaryRadius = size.minDimension * 0.52f
                     drawCircle(
                         brush = Brush.radialGradient(
@@ -327,7 +390,7 @@ fun CreatePlaylistSheet(
                     .fillMaxSize()
                     .widthIn(max = 560.dp)
             ) {
-                // Top action bar: Liquid Glass Close (left) + subtle label + Liquid Glass Confirm (right)
+                // Top action bar: Liquid Glass Close (left) + title + Liquid Glass Confirm (right)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -349,15 +412,17 @@ fun CreatePlaylistSheet(
                     }
 
                     Text(
-                        text = stringResource(R.string.library_create_playlist_title),
+                        text = stringResource(
+                            if (isEditMode) R.string.playlist_edit_title else R.string.library_create_playlist_title
+                        ),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = TextSecondary
                     )
 
                     LiquidGlassIconButton(
-                        onClick = ::submitPlaylist,
-                        enabled = canCreate,
-                        accented = canCreate,
+                        onClick = ::submitChanges,
+                        enabled = canConfirm,
+                        accented = canConfirm,
                         modifier = Modifier.testTag("library_create_playlist_confirm")
                     ) {
                         if (isSaving) {
@@ -369,27 +434,30 @@ fun CreatePlaylistSheet(
                         } else {
                             Icon(
                                 imageVector = SonnetIcons.Check,
-                                contentDescription = stringResource(R.string.library_create_playlist_confirm_cd),
-                                tint = if (canCreate) TintBlue else TextTertiary,
+                                contentDescription = stringResource(
+                                    if (isEditMode) R.string.playlist_edit_save_cd else R.string.library_create_playlist_confirm_cd
+                                ),
+                                tint = if (canConfirm) TintBlue else TextTertiary,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
                     }
                 }
 
-                // Centered studio content
+                // Centered studio scroll body
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
                         .verticalScroll(rememberScrollState())
-                        .padding(bottom = 28.dp),
+                        .padding(bottom = 36.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Spacer(modifier = Modifier.height(28.dp))
+                    Spacer(modifier = Modifier.height(if (isEditMode) 20.dp else 28.dp))
 
                     // Hero cover card
                     val coverInteraction = remember { MutableInteractionSource() }
+                    val isAutoEmpty = selectedCover is DraftPlaylistCover.Auto && remainingTrackArtworks.isEmpty()
                     Box(
                         modifier = Modifier
                             .size(216.dp)
@@ -411,12 +479,19 @@ fun CreatePlaylistSheet(
                             transitionSpec = {
                                 fadeIn(tween(260)) togetherWith fadeOut(tween(220))
                             },
-                            label = "create_playlist_cover_preview",
+                            label = "playlist_studio_cover_preview",
                             modifier = Modifier.fillMaxSize()
                         ) { cover ->
                             when (cover) {
                                 DraftPlaylistCover.Auto -> {
-                                    AutoCoverPlaceholder()
+                                    if (remainingTrackArtworks.isNotEmpty()) {
+                                        PlaylistArtwork(
+                                            artworkUris = remainingTrackArtworks,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        AutoCoverPlaceholder()
+                                    }
                                 }
                                 is DraftPlaylistCover.Preset -> {
                                     PlaylistPresetArtwork(
@@ -424,7 +499,14 @@ fun CreatePlaylistSheet(
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 }
-                                is DraftPlaylistCover.Photo -> {
+                                is DraftPlaylistCover.ExistingPhoto -> {
+                                    AlbumArt(
+                                        uri = cover.uriString,
+                                        maxSizePx = 512,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                is DraftPlaylistCover.PickedPhoto -> {
                                     AlbumArt(
                                         uri = cover.uri.toString(),
                                         maxSizePx = 512,
@@ -434,17 +516,14 @@ fun CreatePlaylistSheet(
                             }
                         }
 
-                        // Specular glass rim on top of the cover card
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .border(width = 1.dp, brush = CoverRimBrush, shape = CoverCardShape)
                         )
 
-                        // Centered camera Liquid Glass badge when Auto; sleek corner edit badge when cover is set
-                        val isAuto = selectedCover is DraftPlaylistCover.Auto
                         androidx.compose.animation.AnimatedVisibility(
-                            visible = isAuto,
+                            visible = isAutoEmpty,
                             enter = scaleIn(SonnetMotion.iconPopSpring()) + fadeIn(tween(200)),
                             exit = scaleOut(tween(150)) + fadeOut(tween(150))
                         ) {
@@ -468,7 +547,7 @@ fun CreatePlaylistSheet(
                         }
 
                         androidx.compose.animation.AnimatedVisibility(
-                            visible = !isAuto,
+                            visible = !isAutoEmpty,
                             enter = scaleIn(SonnetMotion.iconPopSpring()) + fadeIn(tween(200)),
                             exit = scaleOut(tween(150)) + fadeOut(tween(150)),
                             modifier = Modifier
@@ -495,7 +574,7 @@ fun CreatePlaylistSheet(
                         }
                     }
 
-                    // Compact contextual action pill when a custom photo or preset is active
+                    // Contextual action pills when a custom photo or preset is active
                     Box(
                         modifier = Modifier
                             .height(42.dp)
@@ -563,9 +642,9 @@ fun CreatePlaylistSheet(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(32.dp))
+                    Spacer(modifier = Modifier.height(30.dp))
 
-                    // Centered display-style Playlist Title input with animated hairline underline
+                    // Centered display-style Playlist Title + animated hairline underline
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -615,7 +694,6 @@ fun CreatePlaylistSheet(
                             )
                         }
 
-                        // Tapered hairline underline
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -632,9 +710,8 @@ fun CreatePlaylistSheet(
                                 )
                         )
 
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(14.dp))
 
-                        // Subtle optional description line
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -665,7 +742,11 @@ fun CreatePlaylistSheet(
                                 ),
                                 keyboardActions = KeyboardActions(
                                     onDone = {
-                                        if (canCreate) submitPlaylist() else focusManager.clearFocus()
+                                        if (canConfirm && !isEditMode) {
+                                            submitChanges()
+                                        } else {
+                                            focusManager.clearFocus()
+                                        }
                                     }
                                 ),
                                 modifier = Modifier
@@ -673,6 +754,35 @@ fun CreatePlaylistSheet(
                                     .testTag("library_create_playlist_description_input")
                             )
                         }
+                    }
+
+                    // Inline staged song removal section (Edit mode only)
+                    if (isEditMode && tracks.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(28.dp))
+                        EditPlaylistSongsSection(
+                            allTracks = tracks,
+                            removedTrackIds = removedTrackIds,
+                            enabled = !isSaving,
+                            onRemoveTrack = { trackId ->
+                                if (trackId !in removedTrackIds) {
+                                    removedTrackIds = removedTrackIds + trackId
+                                }
+                            },
+                            onUndoLastRemoval = {
+                                if (removedTrackIds.isNotEmpty()) {
+                                    removedTrackIds = removedTrackIds.dropLast(1)
+                                }
+                            }
+                        )
+                    }
+
+                    // Safely separated destructive Delete Playlist trigger (Edit mode only)
+                    if (isEditMode && onRequestDelete != null) {
+                        Spacer(modifier = Modifier.height(28.dp))
+                        EditPlaylistDeleteFooter(
+                            enabled = !isSaving,
+                            onDeleteClick = onRequestDelete
+                        )
                     }
                 }
             }
@@ -686,7 +796,6 @@ private fun AutoCoverPlaceholder() {
         val center = Offset(size.width / 2f, size.height / 2f)
         val minDim = size.minDimension
 
-        // Machined dark tonal gradient (richer than flat grey)
         drawRect(
             brush = Brush.verticalGradient(
                 colorStops = arrayOf(
@@ -697,7 +806,6 @@ private fun AutoCoverPlaceholder() {
             )
         )
 
-        // Soft upper-left overhead reflection
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
@@ -711,7 +819,6 @@ private fun AutoCoverPlaceholder() {
             center = Offset(size.width * 0.28f, size.height * 0.20f)
         )
 
-        // Subtle concentric vinyl groove rings
         val strokePx = 1.dp.toPx()
         val ringRatios = floatArrayOf(0.42f, 0.34f, 0.26f)
         val ringAlphas = floatArrayOf(0.065f, 0.05f, 0.045f)

@@ -71,10 +71,13 @@ import com.example.domain.model.Track
 import com.example.presentation.component.AddToPlaylistDialog
 import com.example.presentation.component.AiMoodPlaylistSheet
 import com.example.presentation.component.CreatePlaylistSheet
+import com.example.presentation.component.DeletePlaylistConfirmSheet
+import com.example.presentation.component.PlaylistEditorModal
 import com.example.presentation.component.SonnetFrostedMenu
 import com.example.presentation.component.SonnetFrostedMenuOption
 import com.example.presentation.component.TrackActionSheet
 import com.example.presentation.component.TrackItem
+import com.example.presentation.component.deleteInternalPlaylistCover
 import com.example.presentation.theme.BgPrimary
 import com.example.presentation.theme.LiquidGlassIconButton
 import com.example.presentation.theme.LocalMotionSettings
@@ -104,6 +107,8 @@ fun LibraryScreen(
             appContainer.getAllTracksUseCase,
             appContainer.getPlaylistsUseCase,
             appContainer.createPlaylistUseCase,
+            appContainer.updatePlaylistUseCase,
+            appContainer.deletePlaylistUseCase,
             appContainer.audioPlayer
         )
     )
@@ -114,6 +119,8 @@ fun LibraryScreen(
     var sortOption by rememberSaveable { mutableStateOf(LibrarySortOption.RECENT) }
     var showAddDialog by remember { mutableStateOf(false) }
     var showAiPlaylistSheet by remember { mutableStateOf(false) }
+    var playlistToEdit by remember { mutableStateOf<Playlist?>(null) }
+    var playlistToDelete by remember { mutableStateOf<Playlist?>(null) }
     var actionTrack by remember { mutableStateOf<Track?>(null) }
     var trackToAdd by remember { mutableStateOf<Track?>(null) }
     var isScanningMedia by remember { mutableStateOf(false) }
@@ -268,6 +275,14 @@ fun LibraryScreen(
                             focusManager.clearFocus()
                             actionTrack = track
                         },
+                        onEditPlaylist = { playlist ->
+                            focusManager.clearFocus()
+                            playlistToEdit = playlist
+                        },
+                        onDeletePlaylist = { playlist ->
+                            focusManager.clearFocus()
+                            playlistToDelete = playlist
+                        },
                         navController = navController
                     )
                 } else {
@@ -300,6 +315,8 @@ fun LibraryScreen(
                             onTrackClick(track.id)
                         },
                         onTrackMoreClick = { track -> actionTrack = track },
+                        onEditPlaylist = { playlist -> playlistToEdit = playlist },
+                        onDeletePlaylist = { playlist -> playlistToDelete = playlist },
                         navController = navController
                     )
                 }
@@ -357,6 +374,59 @@ fun LibraryScreen(
             onDismiss = { trackToAdd = null }
         )
     }
+
+    playlistToEdit?.let { target ->
+        val targetTracks by remember(target.id) {
+            appContainer.getTracksForPlaylistUseCase(target.id)
+        }.collectAsStateWithLifecycle(initialValue = emptyList())
+
+        PlaylistEditorModal(
+            isEditMode = true,
+            initialName = target.name,
+            initialDescription = target.description,
+            initialCustomCoverUri = target.customCoverUri,
+            tracks = targetTracks,
+            onDismiss = { playlistToEdit = null },
+            onSave = { newName, newDesc, newCoverUri, removedIds ->
+                viewModel.updatePlaylist(
+                    playlistId = target.id,
+                    name = newName,
+                    description = newDesc,
+                    customCoverUri = newCoverUri,
+                    removedTrackIds = removedIds
+                )
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar(
+                        context.getString(R.string.playlist_updated_snackbar, newName)
+                    )
+                }
+            },
+            onRequestDelete = { playlistToDelete = target }
+        )
+    }
+
+    playlistToDelete?.let { target ->
+        DeletePlaylistConfirmSheet(
+            playlistName = target.name,
+            trackCount = target.trackCount,
+            onDismiss = { playlistToDelete = null },
+            onConfirmDelete = {
+                val coverToClean = target.customCoverUri
+                val deletedName = target.name
+                if (playlistToEdit?.id == target.id) {
+                    playlistToEdit = null
+                }
+                viewModel.deletePlaylist(target.id) {
+                    coroutineScope.launch {
+                        deleteInternalPlaylistCover(context, coverToClean)
+                        snackbarHostState.showSnackbar(
+                            context.getString(R.string.playlist_deleted_snackbar, deletedName)
+                        )
+                    }
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -377,6 +447,8 @@ private fun LibraryHomeContent(
     onScanClick: () -> Unit,
     onPlaySong: (List<Track>, Track) -> Unit,
     onTrackMoreClick: (Track) -> Unit,
+    onEditPlaylist: (Playlist) -> Unit,
+    onDeletePlaylist: (Playlist) -> Unit,
     navController: NavController
 ) {
     val trimmedQuery = filterQuery.trim()
@@ -473,7 +545,9 @@ private fun LibraryHomeContent(
                 isPlaybackPaused = isPlaybackPaused,
                 navController = navController,
                 onPlaySong = { track -> onPlaySong(filteredSongs, track) },
-                onTrackMoreClick = onTrackMoreClick
+                onTrackMoreClick = onTrackMoreClick,
+                onEditPlaylist = onEditPlaylist,
+                onDeletePlaylist = onDeletePlaylist
             )
         } else {
             item(key = "home_directory") {
@@ -523,6 +597,8 @@ private fun LibraryCategoryDrillDown(
     onShuffleAll: (List<Track>) -> Unit,
     onPlaySong: (List<Track>, Track) -> Unit,
     onTrackMoreClick: (Track) -> Unit,
+    onEditPlaylist: (Playlist) -> Unit,
+    onDeletePlaylist: (Playlist) -> Unit,
     navController: NavController
 ) {
     var showSortMenu by remember { mutableStateOf(false) }
@@ -805,6 +881,8 @@ private fun LibraryCategoryDrillDown(
                                     "playlist/${playlist.id}?name=${Uri.encode(playlist.name)}"
                                 )
                             },
+                            onEditClick = { onEditPlaylist(playlist) },
+                            onDeleteClick = { onDeletePlaylist(playlist) },
                             modifier = Modifier.staggeredEntrance(index)
                         )
                     }

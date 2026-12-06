@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import com.example.presentation.theme.DangerColor
 import com.example.presentation.theme.LiquidGlassSurface
 import com.example.presentation.theme.LocalMotionSettings
 import com.example.presentation.theme.Radius4
@@ -51,6 +52,7 @@ import com.example.presentation.theme.sonnetClickable
 data class SonnetFrostedMenuOption(
     val label: String,
     val selected: Boolean = false,
+    val isDestructive: Boolean = false,
     val leadingIcon: ImageVector? = null,
     val testTag: String? = null,
     val onClick: () -> Unit
@@ -122,6 +124,11 @@ fun SonnetFrostedMenu(
                                 .padding(horizontal = 16.dp, vertical = 12.dp)
                                 .let { if (option.testTag != null) it.testTag(option.testTag) else it }
 
+                            val contentTint = when {
+                                option.isDestructive -> DangerColor
+                                option.selected -> TintBlue
+                                else -> TextPrimary
+                            }
                             Row(
                                 modifier = rowModifier,
                                 verticalAlignment = Alignment.CenterVertically
@@ -130,7 +137,7 @@ fun SonnetFrostedMenu(
                                     Icon(
                                         imageVector = option.leadingIcon,
                                         contentDescription = null,
-                                        tint = if (option.selected) TintBlue else TextPrimary,
+                                        tint = contentTint,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(12.dp))
@@ -139,9 +146,13 @@ fun SonnetFrostedMenu(
                                 Text(
                                     text = option.label,
                                     style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontWeight = if (option.selected) FontWeight.SemiBold else FontWeight.Medium
+                                        fontWeight = if (option.selected || option.isDestructive) {
+                                            FontWeight.SemiBold
+                                        } else {
+                                            FontWeight.Medium
+                                        }
                                     ),
-                                    color = if (option.selected) TintBlue else TextPrimary,
+                                    color = contentTint,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)

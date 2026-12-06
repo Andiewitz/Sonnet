@@ -69,6 +69,28 @@ class PlaylistRepositoryImpl(
         )
     }
 
+    override suspend fun updatePlaylist(
+        playlistId: Long,
+        name: String,
+        description: String,
+        customCoverUri: String?,
+        removedTrackIds: List<Long>
+    ) {
+        if (playlistId <= 0L) return
+        playlistDao.updatePlaylistWithRemovals(
+            playlistId = playlistId,
+            name = name.trim(),
+            description = description.trim(),
+            customCoverUri = customCoverUri?.takeIf { it.isNotBlank() },
+            removedTrackIds = removedTrackIds
+        )
+    }
+
+    override suspend fun deletePlaylist(playlistId: Long) {
+        if (playlistId <= 0L) return
+        playlistDao.deletePlaylistAndCrossRefs(playlistId)
+    }
+
     override suspend fun addTrackToPlaylist(playlistId: Long, trackId: Long) {
         playlistDao.insertPlaylistTrackCrossRef(PlaylistTrackCrossRef(playlistId, trackId))
     }

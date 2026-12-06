@@ -73,6 +73,8 @@ import com.example.domain.model.Playlist
 import com.example.domain.model.Track
 import com.example.presentation.component.AlbumArt
 import com.example.presentation.component.PlaylistArtwork
+import com.example.presentation.component.SonnetFrostedMenu
+import com.example.presentation.component.SonnetFrostedMenuOption
 import com.example.presentation.component.TrackItem
 import com.example.presentation.theme.BgPrimary
 import com.example.presentation.theme.GlassBg
@@ -564,7 +566,9 @@ internal fun LazyListScope.inlineFilterResultsItems(
     isPlaybackPaused: Boolean,
     navController: NavController,
     onPlaySong: (Track) -> Unit,
-    onTrackMoreClick: (Track) -> Unit
+    onTrackMoreClick: (Track) -> Unit,
+    onEditPlaylist: ((Playlist) -> Unit)? = null,
+    onDeletePlaylist: ((Playlist) -> Unit)? = null
 ) {
     if (playlists.isEmpty() && albums.isEmpty() && artists.isEmpty() && songs.isEmpty()) {
         item(key = "filter_no_results") {
@@ -585,7 +589,13 @@ internal fun LazyListScope.inlineFilterResultsItems(
                 playlist = playlist,
                 onClick = {
                     navController.navigate("playlist/${playlist.id}?name=${Uri.encode(playlist.name)}")
-                }
+                },
+                onEditClick = if (playlist.id > 0L && onEditPlaylist != null) {
+                    { onEditPlaylist(playlist) }
+                } else null,
+                onDeleteClick = if (playlist.id > 0L && onDeletePlaylist != null) {
+                    { onDeletePlaylist(playlist) }
+                } else null
             )
         }
     }
@@ -723,8 +733,14 @@ internal fun SongsActionBar(
 internal fun PlaylistListRow(
     playlist: Playlist,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onEditClick: (() -> Unit)? = null,
+    onDeleteClick: (() -> Unit)? = null
 ) {
+    val hasMenu = playlist.id > 0L && (onEditClick != null || onDeleteClick != null)
+    var showMenu by remember { mutableStateOf(false) }
+    val haptics = LocalSonnetHaptics.current
+
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -735,7 +751,7 @@ internal fun PlaylistListRow(
                 role = Role.Button,
                 onClick = onClick
             )
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(start = 16.dp, end = if (hasMenu) 4.dp else 16.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         PlaylistArtwork(
@@ -760,12 +776,64 @@ internal fun PlaylistListRow(
                 color = TextSecondary
             )
         }
-        Icon(
-            imageVector = SonnetIcons.ChevronRight,
-            contentDescription = null,
-            tint = TextTertiary,
-            modifier = Modifier.size(20.dp)
-        )
+        if (hasMenu) {
+            Box {
+                val moreInteraction = remember { MutableInteractionSource() }
+                IconButton(
+                    onClick = {
+                        haptics.tap()
+                        showMenu = true
+                    },
+                    interactionSource = moreInteraction,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .sonnetPressScale(moreInteraction, scaleDown = 0.88f)
+                        .testTag("library_playlist_more_${playlist.id}")
+                ) {
+                    Icon(
+                        imageVector = SonnetIcons.Ellipsis,
+                        contentDescription = stringResource(R.string.playlist_more_options_cd),
+                        tint = TextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                val options = buildList {
+                    if (onEditClick != null) {
+                        add(
+                            SonnetFrostedMenuOption(
+                                label = stringResource(R.string.playlist_action_edit),
+                                leadingIcon = SonnetIcons.NoteEdit,
+                                testTag = "library_playlist_menu_edit_${playlist.id}",
+                                onClick = onEditClick
+                            )
+                        )
+                    }
+                    if (onDeleteClick != null) {
+                        add(
+                            SonnetFrostedMenuOption(
+                                label = stringResource(R.string.playlist_action_delete),
+                                leadingIcon = SonnetIcons.Trash,
+                                isDestructive = true,
+                                testTag = "library_playlist_menu_delete_${playlist.id}",
+                                onClick = onDeleteClick
+                            )
+                        )
+                    }
+                }
+                SonnetFrostedMenu(
+                    expanded = showMenu,
+                    onDismissRequest = { showMenu = false },
+                    options = options
+                )
+            }
+        } else {
+            Icon(
+                imageVector = SonnetIcons.ChevronRight,
+                contentDescription = null,
+                tint = TextTertiary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
     }
 }
 

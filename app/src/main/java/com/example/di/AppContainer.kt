@@ -50,6 +50,8 @@ class AppContainer(private val context: Context) {
     val getPlaylistsUseCase = GetPlaylistsUseCase(playlistRepository)
     val getTracksForPlaylistUseCase = com.example.domain.usecase.GetTracksForPlaylistUseCase(playlistRepository)
     val createPlaylistUseCase = com.example.domain.usecase.CreatePlaylistUseCase(playlistRepository)
+    val updatePlaylistUseCase = com.example.domain.usecase.UpdatePlaylistUseCase(playlistRepository)
+    val deletePlaylistUseCase = com.example.domain.usecase.DeletePlaylistUseCase(playlistRepository)
     val addToPlaylistUseCase = AddToPlaylistUseCase(playlistRepository)
     val removeFromPlaylistUseCase = com.example.domain.usecase.RemoveFromPlaylistUseCase(playlistRepository)
     val getPlayHistoryUseCase = GetPlayHistoryUseCase(playHistoryRepository)

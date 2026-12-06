@@ -259,3 +259,21 @@ suspend fun persistPickedPlaylistCover(
         outFile.toUri().toString()
     }.getOrNull()
 }
+
+/**
+ * Deletes an app-private playlist cover file created by [persistPickedPlaylistCover].
+ * Safely ignores preset tokens (`sonnet://preset/...`) and external content URIs.
+ */
+suspend fun deleteInternalPlaylistCover(
+    context: Context,
+    coverUri: String?
+) = withContext(Dispatchers.IO) {
+    if (coverUri.isNullOrBlank() || !coverUri.startsWith("file://")) return@withContext
+    runCatching {
+        val coversRoot = File(context.filesDir, "playlist_covers").canonicalFile
+        val target = Uri.parse(coverUri).path?.let { File(it).canonicalFile } ?: return@runCatching
+        if (target.parentFile == coversRoot && target.exists()) {
+            target.delete()
+        }
+    }
+}

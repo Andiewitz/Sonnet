@@ -26,6 +26,45 @@ interface PlaylistDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertPlaylist(playlist: PlaylistEntity): Long
 
+    @Query(
+        "UPDATE playlists SET name = :name, description = :description, customCoverUri = :customCoverUri WHERE id = :playlistId"
+    )
+    suspend fun updatePlaylistMetadata(
+        playlistId: Long,
+        name: String,
+        description: String,
+        customCoverUri: String?
+    )
+
+    @Query("DELETE FROM playlist_track WHERE playlistId = :playlistId AND trackId IN (:trackIds)")
+    suspend fun deletePlaylistTrackCrossRefs(playlistId: Long, trackIds: List<Long>)
+
+    @Transaction
+    suspend fun updatePlaylistWithRemovals(
+        playlistId: Long,
+        name: String,
+        description: String,
+        customCoverUri: String?,
+        removedTrackIds: List<Long>
+    ) {
+        updatePlaylistMetadata(playlistId, name, description, customCoverUri)
+        if (removedTrackIds.isNotEmpty()) {
+            deletePlaylistTrackCrossRefs(playlistId, removedTrackIds)
+        }
+    }
+
+    @Query("DELETE FROM playlist_track WHERE playlistId = :playlistId")
+    suspend fun deleteAllTracksForPlaylist(playlistId: Long)
+
+    @Query("DELETE FROM playlists WHERE id = :playlistId")
+    suspend fun deletePlaylistById(playlistId: Long)
+
+    @Transaction
+    suspend fun deletePlaylistAndCrossRefs(playlistId: Long) {
+        deleteAllTracksForPlaylist(playlistId)
+        deletePlaylistById(playlistId)
+    }
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertPlaylistTrackCrossRef(crossRef: PlaylistTrackCrossRef)
 
@@ -38,7 +77,7 @@ interface PlaylistDao {
         WHERE playlist_track.playlistId = :playlistId
     """)
     fun getTracksForPlaylist(playlistId: Long): Flow<List<TrackEntity>>
-    
+
     @Query("SELECT COUNT(*) FROM playlist_track WHERE playlistId = :playlistId")
     fun getTrackCountForPlaylist(playlistId: Long): Flow<Int>
 }

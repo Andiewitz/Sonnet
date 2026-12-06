@@ -13,6 +13,14 @@ interface PlaylistRepository {
         description: String = "",
         customCoverUri: String? = null
     ): Long
+    suspend fun updatePlaylist(
+        playlistId: Long,
+        name: String,
+        description: String = "",
+        customCoverUri: String? = null,
+        removedTrackIds: List<Long> = emptyList()
+    )
+    suspend fun deletePlaylist(playlistId: Long)
     suspend fun addTrackToPlaylist(playlistId: Long, trackId: Long)
     suspend fun removeTrackFromPlaylist(playlistId: Long, trackId: Long)
 }

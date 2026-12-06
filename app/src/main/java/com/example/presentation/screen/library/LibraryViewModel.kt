@@ -8,8 +8,10 @@ import com.example.domain.model.Artist
 import com.example.domain.model.Playlist
 import com.example.domain.model.Track
 import com.example.domain.usecase.CreatePlaylistUseCase
+import com.example.domain.usecase.DeletePlaylistUseCase
 import com.example.domain.usecase.GetAllTracksUseCase
 import com.example.domain.usecase.GetPlaylistsUseCase
+import com.example.domain.usecase.UpdatePlaylistUseCase
 import com.example.player.AudioPlayer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
@@ -54,6 +56,8 @@ class LibraryViewModel(
     getAllTracksUseCase: GetAllTracksUseCase,
     getPlaylistsUseCase: GetPlaylistsUseCase,
     private val createPlaylistUseCase: CreatePlaylistUseCase,
+    private val updatePlaylistUseCase: UpdatePlaylistUseCase,
+    private val deletePlaylistUseCase: DeletePlaylistUseCase,
     val audioPlayer: AudioPlayer
 ) : ViewModel() {
 
@@ -162,6 +166,33 @@ class LibraryViewModel(
         }
     }
 
+    fun updatePlaylist(
+        playlistId: Long,
+        name: String,
+        description: String = "",
+        customCoverUri: String? = null,
+        removedTrackIds: List<Long> = emptyList()
+    ) {
+        if (playlistId <= 0L) return
+        viewModelScope.launch {
+            updatePlaylistUseCase(
+                playlistId = playlistId,
+                name = name,
+                description = description,
+                customCoverUri = customCoverUri,
+                removedTrackIds = removedTrackIds
+            )
+        }
+    }
+
+    fun deletePlaylist(playlistId: Long, onDeleted: () -> Unit = {}) {
+        if (playlistId <= 0L) return
+        viewModelScope.launch {
+            deletePlaylistUseCase(playlistId)
+            onDeleted()
+        }
+    }
+
     fun playTrackFromList(list: List<Track>, track: Track) {
         if (list.isEmpty()) return
         val index = list.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
@@ -190,6 +221,8 @@ class LibraryViewModel(
             getAllTracksUseCase: GetAllTracksUseCase,
             getPlaylistsUseCase: GetPlaylistsUseCase,
             createPlaylistUseCase: CreatePlaylistUseCase,
+            updatePlaylistUseCase: UpdatePlaylistUseCase,
+            deletePlaylistUseCase: DeletePlaylistUseCase,
             audioPlayer: AudioPlayer
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
@@ -198,6 +231,8 @@ class LibraryViewModel(
                     getAllTracksUseCase,
                     getPlaylistsUseCase,
                     createPlaylistUseCase,
+                    updatePlaylistUseCase,
+                    deletePlaylistUseCase,
                     audioPlayer
                 ) as T
             }
