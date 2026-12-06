@@ -36,8 +36,7 @@ val MonoTextStyle = TextStyle(
     fontWeight = FontWeight.W500,
     fontSize = 13.sp,
     lineHeight = 18.sp,
-    letterSpacing = 0.sp,
-    fontFeatureSettings = "tnum"
+    letterSpacing = 0.sp
 )
 
 val CuratedTitleStyle = TextStyle(

@@ -6,6 +6,7 @@ import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
+import com.example.debug.PerfDiagnostics
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -354,6 +355,9 @@ class SpectrumAudioProcessor : BaseAudioProcessor() {
     private var useBufferA = true
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
+        if (PerfDiagnostics.bypassPcmProcessor.value) {
+            return AudioFormat.NOT_SET
+        }
         // Support standard 16-bit PCM cleanly; pass other encodings through untouched.
         return if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT && inputAudioFormat.channelCount > 0) {
             inputAudioFormat
@@ -365,9 +369,10 @@ class SpectrumAudioProcessor : BaseAudioProcessor() {
     override fun queueInput(inputBuffer: ByteBuffer) {
         val remaining = inputBuffer.remaining()
         if (remaining <= 0) return
+        PerfDiagnostics.recordPcmQueueCall()
 
-        // 1. Tap PCM frames ONLY when UI is actively collecting the live spectrum
-        if (_spectrumFlow.subscriptionCount.value > 0) {
+        // 1. Tap PCM frames ONLY when UI is actively collecting the live spectrum and not bypassed
+        if (!PerfDiagnostics.bypassPcmProcessor.value && _spectrumFlow.subscriptionCount.value > 0) {
             val channels = inputAudioFormat.channelCount.coerceAtLeast(1)
             val sampleRate = inputAudioFormat.sampleRate.coerceAtLeast(8000)
 

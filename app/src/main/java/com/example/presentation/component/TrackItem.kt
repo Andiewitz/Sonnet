@@ -20,16 +20,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,16 +39,22 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.debug.PerfDiagnostics
 import com.example.domain.model.Track
 import com.example.presentation.theme.LocalIsBackgroundOccluded
 import com.example.presentation.theme.LocalMotionSettings
 import com.example.presentation.theme.LocalSonnetHaptics
 import com.example.presentation.theme.MonoTextStyle
+import com.example.presentation.theme.PlusJakartaFontFamily
 import com.example.presentation.theme.Radius2
 import com.example.presentation.theme.SonnetIcons
 import com.example.presentation.theme.TextPrimary
@@ -61,6 +64,23 @@ import com.example.presentation.theme.sonnetPressScale
 
 private val TrackArtShape = RoundedCornerShape(Radius2)
 private val PlayingOverlayScrim = Color.Black.copy(alpha = 0.56f)
+private val TrackTitleStyle = TextStyle(
+    fontFamily = PlusJakartaFontFamily,
+    fontWeight = FontWeight.W600,
+    fontSize = 17.sp,
+    lineHeight = 22.sp,
+    letterSpacing = 0.sp,
+    color = TextPrimary
+)
+private val TrackSubtitleStyle = TextStyle(
+    fontFamily = PlusJakartaFontFamily,
+    fontWeight = FontWeight.W500,
+    fontSize = 15.sp,
+    lineHeight = 20.sp,
+    letterSpacing = 0.sp,
+    color = TextSecondary
+)
+private val TrackDurationStyle = MonoTextStyle.copy(color = TextSecondary)
 
 /**
  * 3-bar lime equalizer indicator per Section 8:
@@ -75,7 +95,8 @@ fun AnimatedEqualizerWaveIndicator(
 ) {
     val reducedMotion = LocalMotionSettings.current.reducedMotion
     val isOccluded = LocalIsBackgroundOccluded.current
-    val freezeBars = isPaused || reducedMotion || isOccluded
+    val animsEnabled by PerfDiagnostics.infiniteAnimsEnabled.collectAsStateWithLifecycle()
+    val freezeBars = isPaused || reducedMotion || isOccluded || !animsEnabled
 
     if (freezeBars) {
         Canvas(modifier = modifier.size(width = 16.dp, height = 16.dp)) {
@@ -181,8 +202,6 @@ fun TrackItem(
 ) {
     val haptics = LocalSonnetHaptics.current
     val interactionSource = remember { MutableInteractionSource() }
-    val bodyLarge = MaterialTheme.typography.bodyLarge
-    val titleStyle = remember(bodyLarge) { bodyLarge.copy(fontWeight = FontWeight.SemiBold) }
     val subtitleText = remember(track.artist, track.album) { "${track.artist} • ${track.album}" }
     val durationText = remember(track.durationMs) {
         if (track.durationMs > 0L) formatTrackDuration(track.durationMs) else null
@@ -199,7 +218,7 @@ fun TrackItem(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .height(60.dp)
             .sonnetPressScale(interactionSource = interactionSource, scaleDown = 0.97f)
             .then(playingSemantics)
             .clickable(
@@ -210,7 +229,7 @@ fun TrackItem(
                     onClick()
                 }
             )
-            .padding(start = 16.dp, end = if (onMoreClick != null) 4.dp else 16.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = 16.dp, end = if (onMoreClick != null) 4.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -222,7 +241,7 @@ fun TrackItem(
             AlbumArt(
                 uri = track.albumArtUri,
                 modifier = Modifier.fillMaxSize(),
-                maxSizePx = 192
+                maxSizePx = 144
             )
             if (isPlaying) {
                 Box(
@@ -242,18 +261,16 @@ fun TrackItem(
         Spacer(modifier = Modifier.width(12.dp))
 
         Column(modifier = Modifier.weight(1f)) {
-            Text(
+            BasicText(
                 text = track.title,
-                style = titleStyle,
-                color = TextPrimary,
+                style = TrackTitleStyle,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(2.dp))
-            Text(
+            BasicText(
                 text = subtitleText,
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
+                style = TrackSubtitleStyle,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -261,24 +278,26 @@ fun TrackItem(
 
         if (durationText != null) {
             Spacer(modifier = Modifier.width(10.dp))
-            Text(
+            BasicText(
                 text = durationText,
-                style = MonoTextStyle,
-                color = TextSecondary
+                style = TrackDurationStyle,
+                maxLines = 1
             )
         }
 
         if (onMoreClick != null) {
-            val moreInteractionSource = remember { MutableInteractionSource() }
-            IconButton(
-                onClick = {
-                    haptics.tap()
-                    onMoreClick()
-                },
-                interactionSource = moreInteractionSource,
+            Box(
                 modifier = Modifier
                     .size(48.dp)
-                    .sonnetPressScale(interactionSource = moreInteractionSource, scaleDown = 0.88f)
+                    .clip(CircleShape)
+                    .clickable(
+                        role = Role.Button,
+                        onClick = {
+                            haptics.tap()
+                            onMoreClick()
+                        }
+                    ),
+                contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = SonnetIcons.MoreVertical,

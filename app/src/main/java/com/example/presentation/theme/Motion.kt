@@ -40,9 +40,13 @@ import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.InspectorInfo
@@ -50,6 +54,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -174,20 +179,13 @@ private class PressScaleNode(
     var interactionSource: MutableInteractionSource,
     var scaleDown: Float,
     var enabled: Boolean
-) : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
+) : Modifier.Node(), DrawModifierNode, PointerInputModifierNode, CompositionLocalConsumerModifierNode {
 
     private var scaleAnim: Animatable<Float, AnimationVector1D>? = null
     private var isPressed = false
-    private var collectJob: Job? = null
     private var animJob: Job? = null
 
-    override fun onAttach() {
-        startCollecting()
-    }
-
     override fun onDetach() {
-        collectJob?.cancel()
-        collectJob = null
         animJob?.cancel()
         animJob = null
         scaleAnim = null
@@ -199,7 +197,6 @@ private class PressScaleNode(
         newScaleDown: Float,
         newEnabled: Boolean
     ) {
-        val sourceChanged = interactionSource !== newSource
         val enabledChanged = enabled != newEnabled
         val scaleChanged = scaleDown != newScaleDown
         interactionSource = newSource
@@ -207,38 +204,52 @@ private class PressScaleNode(
         enabled = newEnabled
 
         if (!isAttached) return
-        if (sourceChanged) {
-            isPressed = false
-            startCollecting()
-            if (scaleAnim != null) animateToTarget()
-        } else if (enabledChanged || (scaleChanged && isPressed)) {
+        if (enabledChanged || (scaleChanged && isPressed)) {
             if (!enabled) isPressed = false
             if (isPressed || scaleAnim != null) animateToTarget()
         }
     }
 
-    private fun startCollecting() {
-        collectJob?.cancel()
-        collectJob = coroutineScope.launch {
-            var activePressCount = 0
-            interactionSource.interactions.collect { interaction ->
-                when (interaction) {
-                    is PressInteraction.Press -> {
-                        activePressCount++
-                        if (!isPressed) {
-                            isPressed = true
-                            animateToTarget()
-                        }
-                    }
-                    is PressInteraction.Release, is PressInteraction.Cancel -> {
-                        activePressCount = (activePressCount - 1).coerceAtLeast(0)
-                        if (activePressCount == 0 && isPressed) {
-                            isPressed = false
-                            animateToTarget()
-                        }
-                    }
+    override fun onPointerEvent(
+        pointerEvent: PointerEvent,
+        pass: PointerEventPass,
+        bounds: IntSize
+    ) {
+        if (pass != PointerEventPass.Main) return
+        if (!enabled) {
+            if (isPressed) {
+                isPressed = false
+                animateToTarget()
+            }
+            return
+        }
+        when (pointerEvent.type) {
+            PointerEventType.Press -> {
+                if (!isPressed && pointerEvent.changes.any { it.pressed }) {
+                    isPressed = true
+                    animateToTarget()
                 }
             }
+            PointerEventType.Release, PointerEventType.Exit -> {
+                if (isPressed && pointerEvent.changes.none { it.pressed }) {
+                    isPressed = false
+                    animateToTarget()
+                }
+            }
+            PointerEventType.Move -> {
+                // If a parent scroll container consumed the drag gesture, release immediately.
+                if (isPressed && pointerEvent.changes.any { it.isConsumed }) {
+                    isPressed = false
+                    animateToTarget()
+                }
+            }
+        }
+    }
+
+    override fun onCancelPointerInput() {
+        if (isPressed) {
+            isPressed = false
+            animateToTarget()
         }
     }
 

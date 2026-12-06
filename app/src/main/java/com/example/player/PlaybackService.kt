@@ -56,11 +56,16 @@ class PlaybackService : MediaSessionService() {
         private const val NOTIFICATION_ID = 1001
         private const val ACTION_SHUFFLE = "ACTION_SHUFFLE"
         private const val ACTION_REPEAT = "ACTION_REPEAT"
+
+        @Volatile
+        var isRunning: Boolean = false
+            internal set
     }
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
+        isRunning = true
 
         createNotificationChannel()
 
@@ -120,6 +125,13 @@ class PlaybackService : MediaSessionService() {
         }
 
         updateCustomLayout(session)
+
+        // Single cold-start notification bootstrap when playback began before service creation.
+        // Never invoke this inside onStartCommand(): Media3 promotes foreground via startSelfIntent,
+        // which re-enters onStartCommand() and would otherwise create an infinite Binder IPC loop.
+        if (session.player.mediaItemCount > 0) {
+            onUpdateNotification(session, session.player.playWhenReady)
+        }
     }
 
     private fun buildNavigablePlayer(
@@ -216,22 +228,15 @@ class PlaybackService : MediaSessionService() {
         session.setCustomLayout(buildCustomButtons())
     }
 
-    @OptIn(UnstableApi::class)
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val result = super.onStartCommand(intent, flags, startId)
-        mediaSession?.let { session ->
-            if (session.player.mediaItemCount > 0) {
-                onUpdateNotification(session, session.player.playWhenReady)
-            }
-        }
-        return result
-    }
-
+    // Intentionally do NOT override onStartCommand() to call onUpdateNotification():
+    // Media3 promotes foreground via a self-directed startForegroundService intent,
+    // which re-enters onStartCommand() and causes an infinite main-thread Binder IPC loop.
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
         return mediaSession
     }
 
     override fun onDestroy() {
+        isRunning = false
         (application as? SonnetApplication)?.container?.audioPlayer?.onActivePlayerChanged = null
         observedPlayer?.removeListener(modeListener)
         observedPlayer = null

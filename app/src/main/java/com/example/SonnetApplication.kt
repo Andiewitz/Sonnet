@@ -48,6 +48,7 @@ class SonnetApplication : Application(), ImageLoaderFactory {
             .diskCachePolicy(CachePolicy.ENABLED)
             .networkCachePolicy(CachePolicy.ENABLED)
             .allowRgb565(true)
+            .bitmapFactoryMaxParallelism(2)
             .respectCacheHeaders(false)
             .crossfade(false)
             .build()

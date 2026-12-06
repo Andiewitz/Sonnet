@@ -308,7 +308,8 @@ private fun ArtworkAmbientGlow(
         drawCircle(brush = brush)
     }
 
-    if (reducedMotion || !isPlaying) {
+    val animsEnabled by com.example.debug.PerfDiagnostics.infiniteAnimsEnabled.collectAsStateWithLifecycle()
+    if (reducedMotion || !isPlaying || !animsEnabled) {
         val staticAlpha = if (reducedMotion) 0.30f else 0.18f
         Box(
             modifier = modifier

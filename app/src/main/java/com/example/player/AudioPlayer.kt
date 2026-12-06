@@ -25,6 +25,7 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import com.example.data.datastore.UserPreferencesDataStore
+import com.example.debug.PerfDiagnostics
 import com.example.domain.model.Track
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -70,10 +71,21 @@ class AudioPlayer(
                 .setIsSpeedChangeSupportRequired(false)
                 .build()
         }
+
+        internal fun shouldStartPlaybackService(
+            isServiceRunning: Boolean,
+            nowElapsedMs: Long,
+            lastStartElapsedMs: Long,
+            minIntervalMs: Long = 500L
+        ): Boolean {
+            if (isServiceRunning) return false
+            return lastStartElapsedMs == 0L || (nowElapsedMs - lastStartElapsedMs) >= minIntervalMs
+        }
     }
 
     private val spectrumProcessor = SpectrumAudioProcessor()
     val spectrumFlow: StateFlow<SpectrumFrame> = spectrumProcessor.spectrumFlow
+    val spectrumSubscriptionCount: StateFlow<Int> get() = spectrumProcessor.subscriptionCount
     private var isHardwareOffloadEnabled: Boolean? = null
     private var offloadToggleJob: Job? = null
 
@@ -263,7 +275,7 @@ class AudioPlayer(
     private fun observeSpectrumCollectorsForOffload() {
         scope.launch {
             spectrumProcessor.subscriptionCount.collect { count ->
-                if (count > 0) {
+                if (count > 0 || !PerfDiagnostics.hardwareOffloadEnabled.value) {
                     offloadToggleJob?.cancel()
                     offloadToggleJob = null
                     applyAudioOffloadMode(enableOffload = false)
@@ -271,12 +283,40 @@ class AudioPlayer(
                     offloadToggleJob?.cancel()
                     offloadToggleJob = scope.launch {
                         delay(OFFLOAD_REENABLE_DEBOUNCE_MS)
-                        if (spectrumProcessor.subscriptionCount.value == 0) {
+                        if (spectrumProcessor.subscriptionCount.value == 0 &&
+                            PerfDiagnostics.hardwareOffloadEnabled.value
+                        ) {
                             applyAudioOffloadMode(enableOffload = true)
                         }
                     }
                 }
             }
+        }
+    }
+
+    fun setDiagnosticOffloadEnabled(enabled: Boolean) {
+        PerfDiagnostics.hardwareOffloadEnabled.value = enabled
+        offloadToggleJob?.cancel()
+        offloadToggleJob = null
+        val shouldEnable = enabled && spectrumProcessor.subscriptionCount.value == 0
+        applyAudioOffloadMode(enableOffload = shouldEnable)
+    }
+
+    fun setDiagnosticBypassPcm(bypass: Boolean) {
+        PerfDiagnostics.bypassPcmProcessor.value = bypass
+        if (bypass) {
+            spectrumProcessor.resetSpectrum()
+        }
+        // Re-prepare current item at same position so DefaultAudioSink re-runs processor onConfigure()
+        val current = _currentTrack.value ?: return
+        val wasPlaying = player.isPlaying
+        val pos = player.currentPosition.coerceAtLeast(0L)
+        try {
+            player.setMediaItem(buildMediaItem(current), pos)
+            player.prepare()
+            if (wasPlaying) player.play()
+        } catch (e: Exception) {
+            Log.w("AudioPlayer", "Error reconfiguring audio pipeline: ${e.message}")
         }
     }
 
@@ -607,7 +647,9 @@ class AudioPlayer(
                 } else {
                     (_currentTrack.value?.durationMs ?: 0L).coerceAtLeast(0L)
                 }
-                _currentPosition.value = pos
+                if (PerfDiagnostics.progressTickerEnabled.value) {
+                    _currentPosition.value = pos
+                }
 
                 // Check for smooth end-of-track fade transition into next track
                 if (_crossfadeEnabled.value &&
@@ -649,11 +691,13 @@ class AudioPlayer(
 
     private fun startPlaybackService() {
         val now = SystemClock.elapsedRealtime()
-        if (now - lastServiceStartElapsedMs < 500L) return
+        if (!shouldStartPlaybackService(PlaybackService.isRunning, now, lastServiceStartElapsedMs)) {
+            return
+        }
         lastServiceStartElapsedMs = now
         try {
             val intent = Intent(context, PlaybackService::class.java)
-            // MediaSessionService manages its own foreground state automatically.
+            // MediaSessionService manages its own foreground state and in-process notification updates.
             context.startService(intent)
         } catch (e: Exception) {
             Log.e("AudioPlayer", "Failed to start PlaybackService: ${e.message}")

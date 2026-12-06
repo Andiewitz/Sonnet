@@ -441,8 +441,15 @@ class MainActivity : ComponentActivity() {
                         exit = fadeOut(tween(100)),
                         modifier = Modifier.align(Alignment.BottomCenter)
                     ) {
+                        val bottomScrimBrush = remember {
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                colors = listOf(Color.Transparent, Color(0xCC000000))
+                            )
+                        }
                         Column(
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(bottomScrimBrush)
                         ) {
                             MainMiniPlayer(
                                 audioPlayer = audioPlayer,
@@ -514,6 +521,13 @@ class MainActivity : ComponentActivity() {
                             nowPlayingDragOffsetY = 0f
                             hasCrossedDismissThreshold = false
                         }
+                    )
+
+                    com.example.debug.PerfDiagnosticOverlay(
+                        audioPlayer = audioPlayer,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .zIndex(99f)
                     )
                 }
             }

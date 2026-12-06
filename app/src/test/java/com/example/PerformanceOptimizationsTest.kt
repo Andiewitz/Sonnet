@@ -276,4 +276,52 @@ class PerformanceOptimizationsTest {
         assertEquals("3:42", com.example.presentation.component.formatTrackDuration(222_000L))
         assertEquals("62:07", com.example.presentation.component.formatTrackDuration(3_727_000L))
     }
+
+    @Test
+    fun shouldStartPlaybackServiceSkipsWhenRunningAndRespectsDebounce() {
+        // Cold launch: allowed when service is not running
+        assertTrue(
+            com.example.player.AudioPlayer.shouldStartPlaybackService(
+                isServiceRunning = false,
+                nowElapsedMs = 1_000L,
+                lastStartElapsedMs = 0L
+            )
+        )
+        // Within debounce window before onCreate completes: skipped
+        org.junit.Assert.assertFalse(
+            com.example.player.AudioPlayer.shouldStartPlaybackService(
+                isServiceRunning = false,
+                nowElapsedMs = 1_250L,
+                lastStartElapsedMs = 1_000L
+            )
+        )
+        // Once service is running: always skipped even long after debounce window
+        org.junit.Assert.assertFalse(
+            com.example.player.AudioPlayer.shouldStartPlaybackService(
+                isServiceRunning = true,
+                nowElapsedMs = 60_000L,
+                lastStartElapsedMs = 1_000L
+            )
+        )
+        // After service onDestroy resets isRunning=false and cooldown elapsed: allowed again
+        assertTrue(
+            com.example.player.AudioPlayer.shouldStartPlaybackService(
+                isServiceRunning = false,
+                nowElapsedMs = 60_000L,
+                lastStartElapsedMs = 1_000L
+            )
+        )
+    }
+
+    @Test
+    fun playbackServiceDoesNotOverrideOnStartCommandToPreventSelfStartLoop() {
+        org.junit.Assert.assertFalse(com.example.player.PlaybackService.isRunning)
+        val overridesOnStartCommand = com.example.player.PlaybackService::class.java
+            .declaredMethods
+            .any { it.name == "onStartCommand" }
+        org.junit.Assert.assertFalse(
+            "PlaybackService must not override onStartCommand() to call onUpdateNotification()",
+            overridesOnStartCommand
+        )
+    }
 }
