@@ -39,6 +39,11 @@ object ArtworkTintExtractor {
 
     private val cache = LruCache<String, Int>(64)
 
+    fun peekCachedTint(artworkUri: String?): Color? {
+        if (artworkUri.isNullOrBlank()) return null
+        return cache.get(artworkUri)?.let { Color(it) }
+    }
+
     suspend fun extractTint(context: Context, artworkUri: String?): Color {
         if (artworkUri.isNullOrBlank()) return Surface1
         cache.get(artworkUri)?.let { return Color(it) }
@@ -186,10 +191,15 @@ fun rememberArtworkTint(
     fallback: Color = Surface1
 ): State<Color> {
     val context = LocalContext.current
-    var targetColor by remember(artworkUri) { mutableStateOf(fallback) }
+    val initialColor = remember(artworkUri, fallback) {
+        ArtworkTintExtractor.peekCachedTint(artworkUri) ?: fallback
+    }
+    var targetColor by remember(artworkUri) { mutableStateOf(initialColor) }
 
     LaunchedEffect(artworkUri) {
-        targetColor = ArtworkTintExtractor.extractTint(context, artworkUri)
+        if (ArtworkTintExtractor.peekCachedTint(artworkUri) == null) {
+            targetColor = ArtworkTintExtractor.extractTint(context, artworkUri)
+        }
     }
 
     return animateColorAsState(

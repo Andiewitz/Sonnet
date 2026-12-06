@@ -17,6 +17,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -49,10 +50,32 @@ class AudioPlayer(
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
     private var loudnessEnhancer: LoudnessEnhancer? = null
+    private var currentLoudnessSessionId: Int = 0
     private var isNormalizeVolume = false
+
+    companion object {
+        internal const val OFFLOAD_REENABLE_DEBOUNCE_MS = 400L
+
+        internal fun buildAudioOffloadPreferences(
+            enableOffload: Boolean
+        ): TrackSelectionParameters.AudioOffloadPreferences {
+            val mode = if (enableOffload) {
+                TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
+            } else {
+                TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
+            }
+            return TrackSelectionParameters.AudioOffloadPreferences.Builder()
+                .setAudioOffloadMode(mode)
+                .setIsGaplessSupportRequired(false)
+                .setIsSpeedChangeSupportRequired(false)
+                .build()
+        }
+    }
 
     private val spectrumProcessor = SpectrumAudioProcessor()
     val spectrumFlow: StateFlow<SpectrumFrame> = spectrumProcessor.spectrumFlow
+    private var isHardwareOffloadEnabled: Boolean? = null
+    private var offloadToggleJob: Job? = null
 
     @OptIn(UnstableApi::class)
     private val renderersFactory = object : DefaultRenderersFactory(context) {
@@ -209,6 +232,8 @@ class AudioPlayer(
 
     init {
         setupPlayer()
+        applyAudioOffloadMode(enableOffload = true)
+        observeSpectrumCollectorsForOffload()
 
         // Restore saved preferences
         scope.launch {
@@ -232,6 +257,39 @@ class AudioPlayer(
             } catch (e: Exception) {
                 Log.e("AudioPlayer", "Error loading saved preferences: ${e.message}")
             }
+        }
+    }
+
+    private fun observeSpectrumCollectorsForOffload() {
+        scope.launch {
+            spectrumProcessor.subscriptionCount.collect { count ->
+                if (count > 0) {
+                    offloadToggleJob?.cancel()
+                    offloadToggleJob = null
+                    applyAudioOffloadMode(enableOffload = false)
+                } else {
+                    offloadToggleJob?.cancel()
+                    offloadToggleJob = scope.launch {
+                        delay(OFFLOAD_REENABLE_DEBOUNCE_MS)
+                        if (spectrumProcessor.subscriptionCount.value == 0) {
+                            applyAudioOffloadMode(enableOffload = true)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun applyAudioOffloadMode(enableOffload: Boolean) {
+        if (isHardwareOffloadEnabled == enableOffload) return
+        isHardwareOffloadEnabled = enableOffload
+        try {
+            player.trackSelectionParameters = player.trackSelectionParameters
+                .buildUpon()
+                .setAudioOffloadPreferences(buildAudioOffloadPreferences(enableOffload))
+                .build()
+        } catch (e: Exception) {
+            Log.w("AudioPlayer", "Unable to update audio offload mode ($enableOffload): ${e.message}")
         }
     }
 
@@ -303,26 +361,47 @@ class AudioPlayer(
     }
 
     private fun setupLoudnessEnhancer(audioSessionId: Int) {
-        try {
-            loudnessEnhancer?.release()
-            loudnessEnhancer = LoudnessEnhancer(audioSessionId).apply {
-                setTargetGain(if (isNormalizeVolume) 800 else 0)
-                enabled = isNormalizeVolume
+        currentLoudnessSessionId = audioSessionId
+        val shouldNormalize = isNormalizeVolume
+        scope.launch(Dispatchers.IO) {
+            try {
+                loudnessEnhancer?.release()
+                loudnessEnhancer = null
+                if (shouldNormalize && audioSessionId > 0) {
+                    loudnessEnhancer = LoudnessEnhancer(audioSessionId).apply {
+                        setTargetGain(800)
+                        enabled = true
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("AudioPlayer", "Could not initialize LoudnessEnhancer: ${e.message}")
             }
-        } catch (e: Exception) {
-            Log.e("AudioPlayer", "Could not initialize LoudnessEnhancer: ${e.message}")
         }
     }
 
     fun setNormalizeVolume(enabled: Boolean) {
         isNormalizeVolume = enabled
-        try {
-            loudnessEnhancer?.let {
-                it.setTargetGain(if (enabled) 800 else 0)
-                it.enabled = enabled
+        val sessionId = currentLoudnessSessionId
+        scope.launch(Dispatchers.IO) {
+            try {
+                if (enabled) {
+                    val existing = loudnessEnhancer
+                    if (existing != null) {
+                        existing.setTargetGain(800)
+                        existing.enabled = true
+                    } else if (sessionId > 0) {
+                        loudnessEnhancer = LoudnessEnhancer(sessionId).apply {
+                            setTargetGain(800)
+                            this.enabled = true
+                        }
+                    }
+                } else {
+                    loudnessEnhancer?.release()
+                    loudnessEnhancer = null
+                }
+            } catch (e: Exception) {
+                Log.e("AudioPlayer", "Error setting normalize volume: ${e.message}")
             }
-        } catch (e: Exception) {
-            Log.e("AudioPlayer", "Error setting normalize volume: ${e.message}")
         }
     }
 
@@ -386,11 +465,8 @@ class AudioPlayer(
         requestAudioFocus()
 
         try {
-            player.stop()
-            player.clearMediaItems()
-            player.setMediaItem(buildMediaItem(track))
+            player.setMediaItem(buildMediaItem(track), /* startPositionMs = */ 0L)
             player.prepare()
-            player.seekTo(0L)
             if (isTransitionSwitch) {
                 player.volume = 0f
             }
@@ -569,12 +645,15 @@ class AudioPlayer(
         progressJob = null
     }
 
+    private var lastServiceStartElapsedMs: Long = 0L
+
     private fun startPlaybackService() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastServiceStartElapsedMs < 500L) return
+        lastServiceStartElapsedMs = now
         try {
             val intent = Intent(context, PlaybackService::class.java)
             // MediaSessionService manages its own foreground state automatically.
-            // Using startForegroundService directly causes ForegroundServiceDidNotStartInTimeException
-            // if notifications cannot be posted immediately. startService is safe and recommended.
             context.startService(intent)
         } catch (e: Exception) {
             Log.e("AudioPlayer", "Failed to start PlaybackService: ${e.message}")
@@ -609,7 +688,9 @@ class AudioPlayer(
 
     fun release() {
         flushListeningSession(forceCompleted = false)
-        spectrumProcessor.resetSpectrum()
+        offloadToggleJob?.cancel()
+        offloadToggleJob = null
+        spectrumProcessor.release()
         stopProgressTracker()
         fadeController.cancelAndRestore()
         equalizerManager.release()

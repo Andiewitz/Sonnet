@@ -6,10 +6,18 @@ import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.exp
@@ -25,36 +33,47 @@ import kotlin.math.sqrt
  * Snapshot of real-time decoded PCM audio spectrum.
  * [bands] are normalized magnitudes in [0f..1f] mapped across 24 logarithmic frequency bins.
  * [rms] is normalized root-mean-square signal energy in [0f..1f].
+ * [frameId] is a monotonic sequence number used on live emissions to avoid array equality scans.
  */
 data class SpectrumFrame(
     val bands: FloatArray = FloatArray(BAND_COUNT),
-    val rms: Float = 0f
+    val rms: Float = 0f,
+    val frameId: Long = 0L
 ) {
     companion object {
         const val BAND_COUNT = 24
-        val EMPTY = SpectrumFrame(FloatArray(BAND_COUNT), 0f)
+        val EMPTY = SpectrumFrame(FloatArray(BAND_COUNT), 0f, 0L)
     }
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is SpectrumFrame) return false
+        if (frameId != 0L || other.frameId != 0L) {
+            return frameId == other.frameId
+        }
         return rms == other.rms && bands.contentEquals(other.bands)
     }
 
-    override fun hashCode(): Int = 31 * bands.contentHashCode() + rms.hashCode()
+    override fun hashCode(): Int {
+        if (frameId != 0L) return frameId.hashCode()
+        return 31 * bands.contentHashCode() + rms.hashCode()
+    }
 }
 
 /**
- * Pass-through Media3 AudioProcessor that taps decoded 16-bit PCM frames directly from
+ * Pass-through Media3 [BaseAudioProcessor] that taps decoded 16-bit PCM frames directly from
  * ExoPlayer's audio pipeline — no RECORD_AUDIO permission required.
  *
- * Audio output is copied untouched while a 1024-sample mono ring buffer feeds a Hann-windowed
- * iterative radix-2 Cooley-Tukey FFT mapped into 24 smoothed logarithmic frequency bands.
+ * Strictly obeys Media3's buffer ownership contract by copying incoming bytes into the owned
+ * direct buffer from [replaceOutputBuffer] before returning, preventing MediaCodec buffer-reuse
+ * crackling/corruption.
  *
- * DSP work and PCM tapping are skipped completely when [spectrumFlow] has no active collectors,
- * and scratch buffers / trig LUTs / bin-range LUTs are reused to avoid audio-thread GC churn.
+ * Heavy 1024-point radix-2 FFT math runs asynchronously on a dedicated single-threaded background
+ * dispatcher using a lock-free handoff snapshot so the real-time audio thread is never stalled.
+ * All tapping and DSP are skipped completely when [spectrumFlow] has no active collectors.
  */
 @OptIn(UnstableApi::class)
+@kotlin.OptIn(ExperimentalCoroutinesApi::class)
 class SpectrumAudioProcessor : BaseAudioProcessor() {
 
     companion object {
@@ -298,30 +317,45 @@ class SpectrumAudioProcessor : BaseAudioProcessor() {
     private val _spectrumFlow = MutableStateFlow(SpectrumFrame.EMPTY)
     val spectrumFlow: StateFlow<SpectrumFrame> = _spectrumFlow.asStateFlow()
 
-    // Pre-allocated audio-thread buffers (reused across every 33ms FFT frame)
-    private val ringBuffer = FloatArray(FFT_SIZE)
-    private val snapshot = FloatArray(FFT_SIZE)
-    private val realScratch = FloatArray(FFT_SIZE)
-    private val imagScratch = FloatArray(FFT_SIZE)
-    private val rawBandsScratch = FloatArray(BAND_COUNT)
-    private val smoothedBands = FloatArray(BAND_COUNT)
-    private val binStartsLut = IntArray(BAND_COUNT)
-    private val binEndsLut = IntArray(BAND_COUNT)
+    /** Active UI collector count used by [AudioPlayer] to toggle hardware audio offload. */
+    val subscriptionCount: StateFlow<Int> get() = _spectrumFlow.subscriptionCount
 
-    private var cachedSampleRate = -1
-    private var smoothedRms = 0f
+    // Dedicated single-thread scope for off-audio-thread FFT math
+    private val fftScope = CoroutineScope(
+        Dispatchers.Default.limitedParallelism(1) + SupervisorJob()
+    )
+    private val fftInFlight = AtomicBoolean(false)
+    private val frameCounter = AtomicLong(0L)
+
+    // Audio-thread ring buffer (touched strictly inside queueInput / onReset)
+    private val ringBuffer = FloatArray(FFT_SIZE)
     private var ringIndex = 0
     private var lastEmitMs = 0L
     private var hasActiveEmission = false
 
+    // Shared lock-free handoff buffer (written by audio thread only when fftInFlight transitions false -> true)
+    private val pendingSnapshot = FloatArray(FFT_SIZE)
+    @Volatile
+    private var pendingSampleRate = 44_100
+    @Volatile
+    private var resetSmoothingPending = false
+
+    // Background worker scratch buffers (touched strictly on fftScope single thread)
+    private val realScratch = FloatArray(FFT_SIZE)
+    private val imagScratch = FloatArray(FFT_SIZE)
+    private val rawBandsScratch = FloatArray(BAND_COUNT)
+    private val smoothedBands = FloatArray(BAND_COUNT)
+    private val outputBandsA = FloatArray(BAND_COUNT)
+    private val outputBandsB = FloatArray(BAND_COUNT)
+    private val binStartsLut = IntArray(BAND_COUNT)
+    private val binEndsLut = IntArray(BAND_COUNT)
+    private var workerCachedSampleRate = -1
+    private var smoothedRms = 0f
+    private var useBufferA = true
+
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
         // Support standard 16-bit PCM cleanly; pass other encodings through untouched.
         return if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT && inputAudioFormat.channelCount > 0) {
-            val sr = inputAudioFormat.sampleRate.coerceAtLeast(8000)
-            if (sr != cachedSampleRate) {
-                cachedSampleRate = sr
-                populateBandBinLut(FFT_SIZE, sr, BAND_COUNT, binStartsLut, binEndsLut)
-            }
             inputAudioFormat
         } else {
             AudioFormat.NOT_SET
@@ -332,21 +366,15 @@ class SpectrumAudioProcessor : BaseAudioProcessor() {
         val remaining = inputBuffer.remaining()
         if (remaining <= 0) return
 
-        // Skip PCM tapping and FFT DSP completely when no UI is collecting the spectrum
+        // 1. Tap PCM frames ONLY when UI is actively collecting the live spectrum
         if (_spectrumFlow.subscriptionCount.value > 0) {
             val channels = inputAudioFormat.channelCount.coerceAtLeast(1)
             val sampleRate = inputAudioFormat.sampleRate.coerceAtLeast(8000)
-            if (sampleRate != cachedSampleRate) {
-                cachedSampleRate = sampleRate
-                populateBandBinLut(FFT_SIZE, sampleRate, BAND_COUNT, binStartsLut, binEndsLut)
-            }
 
-            // Tap PCM 16-bit LE frames without advancing the original buffer position before copying
             val startPos = inputBuffer.position()
             val frameBytes = channels * 2
             val frameCount = remaining / frameBytes
-            val invChannels = 1f / channels
-            val normFactor = invChannels / 32768f
+            val normFactor = (1f / channels) / 32768f
             var offset = startPos
 
             for (f in 0 until frameCount) {
@@ -361,50 +389,88 @@ class SpectrumAudioProcessor : BaseAudioProcessor() {
                 ringIndex = (ringIndex + 1) and (FFT_SIZE - 1)
             }
 
-            // Emit throttled FFT snapshot (~30 fps)
+            // Hand off unwrapped 1024-sample window to background FFT thread at ~30 fps (never blocks audio)
             val now = SystemClock.elapsedRealtime()
-            if (now - lastEmitMs >= EMIT_INTERVAL_MS) {
+            if (now - lastEmitMs >= EMIT_INTERVAL_MS && fftInFlight.compareAndSet(false, true)) {
                 lastEmitMs = now
-                var readIdx = ringIndex
-                for (i in 0 until FFT_SIZE) {
-                    snapshot[i] = ringBuffer[readIdx]
-                    readIdx = (readIdx + 1) and (FFT_SIZE - 1)
+                val tailCount = FFT_SIZE - ringIndex
+                System.arraycopy(ringBuffer, ringIndex, pendingSnapshot, 0, tailCount)
+                if (ringIndex > 0) {
+                    System.arraycopy(ringBuffer, 0, pendingSnapshot, tailCount, ringIndex)
                 }
-
-                computeSpectrumBandsInto(
-                    samples = snapshot,
-                    bandCount = BAND_COUNT,
-                    real = realScratch,
-                    imag = imagScratch,
-                    outBands = rawBandsScratch,
-                    binStarts = binStartsLut,
-                    binEnds = binEndsLut
-                )
-                val rawRms = computeRms(snapshot)
-
-                for (i in 0 until BAND_COUNT) {
-                    val target = rawBandsScratch[i]
-                    val prev = smoothedBands[i]
-                    val alpha = if (target > prev) ATTACK_ALPHA else DECAY_ALPHA
-                    smoothedBands[i] = prev + (target - prev) * alpha
-                }
-                val rmsAlpha = if (rawRms > smoothedRms) ATTACK_ALPHA else DECAY_ALPHA
-                smoothedRms += (rawRms - smoothedRms) * rmsAlpha
-
+                pendingSampleRate = sampleRate
                 hasActiveEmission = true
-                _spectrumFlow.value = SpectrumFrame(
-                    bands = smoothedBands.copyOf(),
-                    rms = min(1f, smoothedRms * 2.2f)
-                )
+
+                fftScope.launch {
+                    try {
+                        processPendingSnapshot()
+                    } finally {
+                        fftInFlight.set(false)
+                    }
+                }
             }
         } else if (hasActiveEmission) {
             resetSpectrum()
         }
 
-        // Pass audio through bit-identically
-        val outputBuffer = replaceOutputBuffer(remaining)
-        outputBuffer.put(inputBuffer)
-        outputBuffer.flip()
+        // 2. Safe Media3 BaseAudioProcessor bulk copy into owned direct output buffer (<0.01 ms).
+        //    Prevents MediaCodec from overwriting memory before AudioTrack.write() reads it.
+        val outBuffer = replaceOutputBuffer(remaining)
+        outBuffer.put(inputBuffer)
+        outBuffer.flip()
+    }
+
+    private fun processPendingSnapshot() {
+        if (_spectrumFlow.subscriptionCount.value <= 0) {
+            resetSmoothingPending = true
+            _spectrumFlow.value = SpectrumFrame.EMPTY
+            return
+        }
+
+        if (resetSmoothingPending) {
+            resetSmoothingPending = false
+            smoothedBands.fill(0f)
+            smoothedRms = 0f
+        }
+
+        val sr = pendingSampleRate
+        if (sr != workerCachedSampleRate) {
+            workerCachedSampleRate = sr
+            populateBandBinLut(FFT_SIZE, sr, BAND_COUNT, binStartsLut, binEndsLut)
+        }
+
+        computeSpectrumBandsInto(
+            samples = pendingSnapshot,
+            bandCount = BAND_COUNT,
+            real = realScratch,
+            imag = imagScratch,
+            outBands = rawBandsScratch,
+            binStarts = binStartsLut,
+            binEnds = binEndsLut
+        )
+        val rawRms = computeRms(pendingSnapshot)
+
+        val targetOut = if (useBufferA) outputBandsA else outputBandsB
+        useBufferA = !useBufferA
+
+        for (i in 0 until BAND_COUNT) {
+            val target = rawBandsScratch[i]
+            val prev = smoothedBands[i]
+            val alpha = if (target > prev) ATTACK_ALPHA else DECAY_ALPHA
+            val next = prev + (target - prev) * alpha
+            smoothedBands[i] = next
+            targetOut[i] = next
+        }
+        val rmsAlpha = if (rawRms > smoothedRms) ATTACK_ALPHA else DECAY_ALPHA
+        smoothedRms += (rawRms - smoothedRms) * rmsAlpha
+
+        if (_spectrumFlow.subscriptionCount.value > 0 && !resetSmoothingPending) {
+            _spectrumFlow.value = SpectrumFrame(
+                bands = targetOut,
+                rms = min(1f, smoothedRms * 2.2f),
+                frameId = frameCounter.incrementAndGet()
+            )
+        }
     }
 
     override fun onFlush() {
@@ -414,14 +480,17 @@ class SpectrumAudioProcessor : BaseAudioProcessor() {
     override fun onReset() {
         ringBuffer.fill(0f)
         ringIndex = 0
-        cachedSampleRate = -1
         resetSpectrum()
     }
 
     fun resetSpectrum() {
-        smoothedBands.fill(0f)
-        smoothedRms = 0f
         hasActiveEmission = false
+        resetSmoothingPending = true
         _spectrumFlow.value = SpectrumFrame.EMPTY
+    }
+
+    fun release() {
+        resetSpectrum()
+        fftScope.cancel()
     }
 }

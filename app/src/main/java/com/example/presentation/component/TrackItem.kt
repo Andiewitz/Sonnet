@@ -41,12 +41,14 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.domain.model.Track
+import com.example.presentation.theme.LocalIsBackgroundOccluded
 import com.example.presentation.theme.LocalMotionSettings
 import com.example.presentation.theme.LocalSonnetHaptics
 import com.example.presentation.theme.MonoTextStyle
@@ -56,7 +58,9 @@ import com.example.presentation.theme.TextPrimary
 import com.example.presentation.theme.TextSecondary
 import com.example.presentation.theme.TintBlue
 import com.example.presentation.theme.sonnetPressScale
-import java.util.Locale
+
+private val TrackArtShape = RoundedCornerShape(Radius2)
+private val PlayingOverlayScrim = Color.Black.copy(alpha = 0.56f)
 
 /**
  * 3-bar lime equalizer indicator per Section 8:
@@ -70,7 +74,8 @@ fun AnimatedEqualizerWaveIndicator(
     isPaused: Boolean = false
 ) {
     val reducedMotion = LocalMotionSettings.current.reducedMotion
-    val freezeBars = isPaused || reducedMotion
+    val isOccluded = LocalIsBackgroundOccluded.current
+    val freezeBars = isPaused || reducedMotion || isOccluded
 
     if (freezeBars) {
         Canvas(modifier = modifier.size(width = 16.dp, height = 16.dp)) {
@@ -111,7 +116,11 @@ fun AnimatedEqualizerWaveIndicator(
         label = "h3"
     )
 
-    Canvas(modifier = modifier.size(width = 16.dp, height = 16.dp)) {
+    Canvas(
+        modifier = modifier
+            .size(width = 16.dp, height = 16.dp)
+            .graphicsLayer {}
+    ) {
         drawEqBars(
             color = color,
             b1 = bar1State.value,
@@ -172,18 +181,27 @@ fun TrackItem(
 ) {
     val haptics = LocalSonnetHaptics.current
     val interactionSource = remember { MutableInteractionSource() }
-    val moreInteractionSource = remember { MutableInteractionSource() }
+    val bodyLarge = MaterialTheme.typography.bodyLarge
+    val titleStyle = remember(bodyLarge) { bodyLarge.copy(fontWeight = FontWeight.SemiBold) }
+    val subtitleText = remember(track.artist, track.album) { "${track.artist} • ${track.album}" }
+    val durationText = remember(track.durationMs) {
+        if (track.durationMs > 0L) formatTrackDuration(track.durationMs) else null
+    }
+
+    val playingSemantics = if (isPlaying) {
+        Modifier.semantics {
+            contentDescription = "Now playing: ${track.title} by ${track.artist}"
+        }
+    } else {
+        Modifier
+    }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
             .sonnetPressScale(interactionSource = interactionSource, scaleDown = 0.97f)
-            .semantics {
-                if (isPlaying) {
-                    contentDescription = "Now playing: ${track.title} by ${track.artist}"
-                }
-            }
+            .then(playingSemantics)
             .clickable(
                 interactionSource = interactionSource,
                 indication = ripple(),
@@ -198,18 +216,19 @@ fun TrackItem(
         Box(
             modifier = Modifier
                 .size(44.dp)
-                .clip(RoundedCornerShape(Radius2)),
+                .clip(TrackArtShape),
             contentAlignment = Alignment.Center
         ) {
             AlbumArt(
                 uri = track.albumArtUri,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
+                maxSizePx = 192
             )
             if (isPlaying) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.56f)),
+                        .background(PlayingOverlayScrim),
                     contentAlignment = Alignment.Center
                 ) {
                     AnimatedEqualizerWaveIndicator(
@@ -225,14 +244,14 @@ fun TrackItem(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = track.title,
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                style = titleStyle,
                 color = TextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = "${track.artist} • ${track.album}",
+                text = subtitleText,
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary,
                 maxLines = 1,
@@ -240,16 +259,17 @@ fun TrackItem(
             )
         }
 
-        if (track.durationMs > 0L) {
+        if (durationText != null) {
             Spacer(modifier = Modifier.width(10.dp))
             Text(
-                text = formatTrackDuration(track.durationMs),
+                text = durationText,
                 style = MonoTextStyle,
                 color = TextSecondary
             )
         }
 
         if (onMoreClick != null) {
+            val moreInteractionSource = remember { MutableInteractionSource() }
             IconButton(
                 onClick = {
                     haptics.tap()
@@ -275,5 +295,5 @@ internal fun formatTrackDuration(durationMs: Long): String {
     val totalSeconds = (durationMs / 1000L).coerceAtLeast(0L)
     val minutes = totalSeconds / 60L
     val seconds = totalSeconds % 60L
-    return String.format(Locale.US, "%d:%02d", minutes, seconds)
+    return if (seconds < 10L) "$minutes:0$seconds" else "$minutes:$seconds"
 }

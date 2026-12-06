@@ -130,7 +130,7 @@ internal fun ArtworkPlayerView(
     isPlaying: Boolean,
     isLiked: Boolean,
     skipDirection: Int,
-    artworkTint: Color,
+    artworkTintState: State<Color>,
     onToggleLike: () -> Unit,
     onMoreClick: () -> Unit,
     onVerticalDrag: (Float) -> Unit,
@@ -139,7 +139,7 @@ internal fun ArtworkPlayerView(
     modifier: Modifier = Modifier
 ) {
     val reducedMotion = LocalMotionSettings.current.reducedMotion
-    val artworkScale by animateFloatAsState(
+    val artworkScaleState = animateFloatAsState(
         targetValue = if (reducedMotion || isPlaying) 1.0f else 0.85f,
         animationSpec = if (reducedMotion) SonnetMotion.reducedFadeTween() else SonnetMotion.flexSpring(),
         label = "artwork_pause_scale"
@@ -168,11 +168,15 @@ internal fun ArtworkPlayerView(
                 .fillMaxWidth()
                 .widthIn(max = 360.dp)
                 .aspectRatio(1f)
-                .graphicsLayer(scaleX = artworkScale, scaleY = artworkScale),
+                .graphicsLayer {
+                    val s = artworkScaleState.value
+                    scaleX = s
+                    scaleY = s
+                },
             contentAlignment = Alignment.Center
         ) {
             ArtworkAmbientGlow(
-                artworkTint = artworkTint,
+                artworkTintState = artworkTintState,
                 isPlaying = isPlaying,
                 reducedMotion = reducedMotion,
                 modifier = Modifier.fillMaxSize()
@@ -197,6 +201,7 @@ internal fun ArtworkPlayerView(
             ) { (_, uri) ->
                 AlbumArt(
                     uri = uri,
+                    maxSizePx = 768,
                     modifier = Modifier
                         .fillMaxSize()
                         .shadow(
@@ -276,22 +281,39 @@ internal fun ArtworkPlayerView(
 
 @Composable
 private fun ArtworkAmbientGlow(
-    artworkTint: Color,
+    artworkTintState: State<Color>,
     isPlaying: Boolean,
     reducedMotion: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val glowBrush = remember(artworkTint) {
-        Brush.radialGradient(
-            colors = listOf(artworkTint.copy(alpha = 0.78f), Color.Transparent)
-        )
+    val brushCache = remember {
+        object {
+            var tint: Color = Color.Unspecified
+            var brush: Brush? = null
+        }
+    }
+
+    val drawGlowModifier = Modifier.drawBehind {
+        val tint = artworkTintState.value
+        val brush = if (brushCache.tint == tint && brushCache.brush != null) {
+            brushCache.brush!!
+        } else {
+            Brush.radialGradient(
+                colors = listOf(tint.copy(alpha = 0.78f), Color.Transparent)
+            ).also {
+                brushCache.tint = tint
+                brushCache.brush = it
+            }
+        }
+        drawCircle(brush = brush)
     }
 
     if (reducedMotion || !isPlaying) {
+        val staticAlpha = if (reducedMotion) 0.30f else 0.18f
         Box(
             modifier = modifier
-                .graphicsLayer { alpha = if (reducedMotion) 0.30f else 0.18f }
-                .background(brush = glowBrush, shape = CircleShape)
+                .graphicsLayer { alpha = staticAlpha }
+                .then(drawGlowModifier)
         )
         return
     }
@@ -310,7 +332,7 @@ private fun ArtworkAmbientGlow(
     Box(
         modifier = modifier
             .graphicsLayer { alpha = glowAlphaState.value }
-            .background(brush = glowBrush, shape = CircleShape)
+            .then(drawGlowModifier)
     )
 }
 
@@ -320,7 +342,7 @@ internal fun LiveSpectrumPlayerView(
     spectrumFlow: StateFlow<SpectrumFrame>,
     isPlaying: Boolean,
     isLiked: Boolean,
-    artworkTint: Color,
+    artworkTintState: State<Color>,
     onToggleLike: () -> Unit,
     onMoreClick: () -> Unit,
     onVerticalDrag: (Float) -> Unit,
@@ -351,6 +373,7 @@ internal fun LiveSpectrumPlayerView(
         ) {
             AlbumArt(
                 uri = track?.albumArtUri,
+                maxSizePx = 192,
                 modifier = Modifier
                     .size(48.dp)
                     .shadow(8.dp, RoundedCornerShape(Radius2), ambientColor = ArtShadow, spotColor = ArtShadow)
@@ -426,10 +449,19 @@ internal fun LiveSpectrumPlayerView(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
+                val barBrushCache = remember {
+                    object {
+                        var height: Float = -1f
+                        var brush: Brush? = null
+                    }
+                }
+                val horizonColor = remember { Color.White.copy(alpha = 0.12f) }
+
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
+                        .graphicsLayer {}
                 ) {
                     val bands = spectrumState.value.bands
                     val count = bands.size.coerceAtLeast(1)
@@ -439,10 +471,29 @@ internal fun LiveSpectrumPlayerView(
                     val midY = size.height * 0.66f
                     val maxUp = midY - 4.dp.toPx()
                     val maxDown = (size.height - midY - 4.dp.toPx()).coerceAtLeast(0f)
+                    val minUpH = 3.dp.toPx()
+                    val minDownH = 1.5.dp.toPx()
+                    val reflectTop = midY + 2.dp.toPx()
+
+                    val barBrush = if (barBrushCache.height == size.height && barBrushCache.brush != null) {
+                        barBrushCache.brush!!
+                    } else {
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.94f),
+                                TintBlue.copy(alpha = 0.85f)
+                            ),
+                            startY = midY - maxUp,
+                            endY = midY
+                        ).also {
+                            barBrushCache.height = size.height
+                            barBrushCache.brush = it
+                        }
+                    }
 
                     // Subtle horizon line
                     drawLine(
-                        color = Color.White.copy(alpha = 0.12f),
+                        color = horizonColor,
                         start = Offset(0f, midY),
                         end = Offset(size.width, midY),
                         strokeWidth = 1.dp.toPx()
@@ -451,19 +502,12 @@ internal fun LiveSpectrumPlayerView(
                     for (i in 0 until count) {
                         val mag = bands[i].coerceIn(0f, 1f)
                         val x = i * (barW + gap)
-                        val upH = (mag * maxUp).coerceAtLeast(3.dp.toPx())
-                        val downH = (mag * maxDown * 0.55f).coerceAtLeast(1.5.dp.toPx())
+                        val upH = (mag * maxUp).coerceAtLeast(minUpH)
+                        val downH = (mag * maxDown * 0.55f).coerceAtLeast(minDownH)
 
-                        // Primary upward magnitude bar
+                        // Primary upward magnitude bar (shared cached vertical shader)
                         drawRoundRect(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.94f),
-                                    TintBlue.copy(alpha = 0.85f)
-                                ),
-                                startY = midY - upH,
-                                endY = midY
-                            ),
+                            brush = barBrush,
                             topLeft = Offset(x, midY - upH),
                             size = Size(barW, upH),
                             cornerRadius = corner
@@ -472,7 +516,7 @@ internal fun LiveSpectrumPlayerView(
                         // Soft mirrored reflection below horizon
                         drawRoundRect(
                             color = Color.White.copy(alpha = 0.14f + mag * 0.16f),
-                            topLeft = Offset(x, midY + 2.dp.toPx()),
+                            topLeft = Offset(x, reflectTop),
                             size = Size(barW, downH),
                             cornerRadius = corner
                         )
@@ -552,6 +596,7 @@ internal fun QueuePlayerView(
         ) {
             AlbumArt(
                 uri = currentTrack?.albumArtUri,
+                maxSizePx = 192,
                 modifier = Modifier
                     .size(48.dp)
                     .shadow(8.dp, RoundedCornerShape(Radius2), ambientColor = ArtShadow, spotColor = ArtShadow)
@@ -769,6 +814,7 @@ private fun QueueTrackRow(
         ) {
             AlbumArt(
                 uri = track.albumArtUri,
+                maxSizePx = 192,
                 modifier = Modifier.fillMaxSize()
             )
             if (isCurrent) {

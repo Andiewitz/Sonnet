@@ -148,17 +148,14 @@ fun LibraryScreen(
 
     LaunchedEffect(Unit) {
         if (ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED) {
-            appContainer.trackRepository.scanDeviceForTracks()
+            withContext(Dispatchers.IO) {
+                appContainer.trackRepository.scanDeviceForTracks()
+            }
         } else {
             launcher.launch(permission)
         }
     }
 
-    val tracks by viewModel.tracks.collectAsStateWithLifecycle()
-    val userPlaylists by viewModel.userPlaylists.collectAsStateWithLifecycle()
-    val allAlbums by viewModel.allAlbums.collectAsStateWithLifecycle()
-    val allArtists by viewModel.allArtists.collectAsStateWithLifecycle()
-    val recentlyAddedItems by viewModel.recentlyAddedItems.collectAsStateWithLifecycle()
     val currentTrack by viewModel.currentTrack.collectAsStateWithLifecycle()
     val isPlaybackPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
 
@@ -234,6 +231,11 @@ fun LibraryScreen(
                 label = "library_navigation"
             ) { category ->
                 if (category == null) {
+                    val tracks by viewModel.tracks.collectAsStateWithLifecycle()
+                    val userPlaylists by viewModel.userPlaylists.collectAsStateWithLifecycle()
+                    val allAlbums by viewModel.allAlbums.collectAsStateWithLifecycle()
+                    val allArtists by viewModel.allArtists.collectAsStateWithLifecycle()
+                    val recentlyAddedItems by viewModel.recentlyAddedItems.collectAsStateWithLifecycle()
                     LibraryHomeContent(
                         tracks = tracks,
                         userPlaylists = userPlaylists,
@@ -270,10 +272,7 @@ fun LibraryScreen(
                 } else {
                     LibraryCategoryDrillDown(
                         category = category,
-                        tracks = tracks,
-                        userPlaylists = userPlaylists,
-                        allAlbums = allAlbums,
-                        allArtists = allArtists,
+                        viewModel = viewModel,
                         currentTrackId = currentTrack?.id,
                         isPlaybackPaused = !isPlaybackPlaying,
                         filterQuery = filterQuery,
@@ -317,8 +316,9 @@ fun LibraryScreen(
     }
 
     if (showAiPlaylistSheet) {
+        val aiLibraryTracks by viewModel.tracks.collectAsStateWithLifecycle()
         AiMoodPlaylistSheet(
-            libraryTracks = tracks,
+            libraryTracks = aiLibraryTracks,
             onDismiss = { showAiPlaylistSheet = false },
             onPlaylistCreated = { name, createdTracks, playNow ->
                 coroutineScope.launch {
@@ -521,10 +521,7 @@ private fun LibraryHomeContent(
 @Composable
 private fun LibraryCategoryDrillDown(
     category: LibraryCategory,
-    tracks: List<Track>,
-    userPlaylists: List<Playlist>,
-    allAlbums: List<Album>,
-    allArtists: List<Artist>,
+    viewModel: LibraryViewModel,
     currentTrackId: Long?,
     isPlaybackPaused: Boolean,
     filterQuery: String,
@@ -552,63 +549,94 @@ private fun LibraryCategoryDrillDown(
 
     val trimmedQuery = filterQuery.trim()
 
-    val displayPlaylists = remember(userPlaylists, trimmedQuery, sortOption) {
-        userPlaylists
-            .filter { trimmedQuery.isEmpty() || it.name.contains(trimmedQuery, ignoreCase = true) }
-            .let { list ->
-                when (sortOption) {
-                    LibrarySortOption.RECENT -> list.sortedByDescending { it.id }
-                    LibrarySortOption.TITLE, LibrarySortOption.ARTIST -> list.sortedBy { it.name.lowercase() }
-                }
-            }
-    }
-
-    val displayAlbums = remember(allAlbums, trimmedQuery, sortOption) {
-        allAlbums
-            .filter {
-                trimmedQuery.isEmpty() ||
-                    it.title.contains(trimmedQuery, ignoreCase = true) ||
-                    it.artist.contains(trimmedQuery, ignoreCase = true)
-            }
-            .let { list ->
-                when (sortOption) {
-                    LibrarySortOption.RECENT -> list.sortedByDescending { alb ->
-                        alb.tracks.maxOfOrNull { it.id } ?: 0L
+    // Collect, filter, sort, and chunk ONLY the active category to avoid parallel main-thread work.
+    val displayPlaylists: List<Playlist> = if (category == LibraryCategory.PLAYLISTS) {
+        val userPlaylists by viewModel.userPlaylists.collectAsStateWithLifecycle()
+        remember(userPlaylists, trimmedQuery, sortOption) {
+            userPlaylists
+                .filter { trimmedQuery.isEmpty() || it.name.contains(trimmedQuery, ignoreCase = true) }
+                .let { list ->
+                    when (sortOption) {
+                        LibrarySortOption.RECENT -> list.sortedByDescending { it.id }
+                        LibrarySortOption.TITLE, LibrarySortOption.ARTIST -> list.sortedBy { it.name.lowercase() }
                     }
-                    LibrarySortOption.TITLE -> list.sortedBy { it.title.lowercase() }
-                    LibrarySortOption.ARTIST -> list.sortedBy { it.artist.lowercase() }
                 }
-            }
+        }
+    } else {
+        emptyList()
     }
 
-    val displayArtists = remember(allArtists, trimmedQuery, sortOption) {
-        allArtists
-            .filter { trimmedQuery.isEmpty() || it.name.contains(trimmedQuery, ignoreCase = true) }
-            .let { list ->
-                when (sortOption) {
-                    LibrarySortOption.RECENT -> list.sortedByDescending { art ->
-                        art.tracks.maxOfOrNull { it.id } ?: 0L
+    val displayAlbums: List<Album> = if (category == LibraryCategory.ALBUMS) {
+        val allAlbums by viewModel.allAlbums.collectAsStateWithLifecycle()
+        remember(allAlbums, trimmedQuery, sortOption) {
+            allAlbums
+                .filter {
+                    trimmedQuery.isEmpty() ||
+                        it.title.contains(trimmedQuery, ignoreCase = true) ||
+                        it.artist.contains(trimmedQuery, ignoreCase = true)
+                }
+                .let { list ->
+                    when (sortOption) {
+                        LibrarySortOption.RECENT -> list.sortedByDescending { alb ->
+                            alb.tracks.maxOfOrNull { it.id } ?: 0L
+                        }
+                        LibrarySortOption.TITLE -> list.sortedBy { it.title.lowercase() }
+                        LibrarySortOption.ARTIST -> list.sortedBy { it.artist.lowercase() }
                     }
-                    LibrarySortOption.TITLE, LibrarySortOption.ARTIST -> list.sortedBy { it.name.lowercase() }
                 }
-            }
+        }
+    } else {
+        emptyList()
     }
 
-    val displaySongs = remember(tracks, trimmedQuery, sortOption) {
-        tracks
-            .filter {
-                trimmedQuery.isEmpty() ||
-                    it.title.contains(trimmedQuery, ignoreCase = true) ||
-                    it.artist.contains(trimmedQuery, ignoreCase = true) ||
-                    it.album.contains(trimmedQuery, ignoreCase = true)
-            }
-            .let { list ->
-                when (sortOption) {
-                    LibrarySortOption.RECENT -> list.sortedByDescending { it.id }
-                    LibrarySortOption.TITLE -> list.sortedBy { it.title.lowercase() }
-                    LibrarySortOption.ARTIST -> list.sortedBy { it.artist.lowercase() }
+    val displayArtists: List<Artist> = if (category == LibraryCategory.ARTISTS) {
+        val allArtists by viewModel.allArtists.collectAsStateWithLifecycle()
+        remember(allArtists, trimmedQuery, sortOption) {
+            allArtists
+                .filter { trimmedQuery.isEmpty() || it.name.contains(trimmedQuery, ignoreCase = true) }
+                .let { list ->
+                    when (sortOption) {
+                        LibrarySortOption.RECENT -> list.sortedByDescending { art ->
+                            art.tracks.maxOfOrNull { it.id } ?: 0L
+                        }
+                        LibrarySortOption.TITLE, LibrarySortOption.ARTIST -> list.sortedBy { it.name.lowercase() }
+                    }
                 }
-            }
+        }
+    } else {
+        emptyList()
+    }
+
+    val displaySongs: List<Track> = if (category == LibraryCategory.SONGS) {
+        val tracks by viewModel.tracks.collectAsStateWithLifecycle()
+        remember(tracks, trimmedQuery, sortOption) {
+            tracks
+                .filter {
+                    trimmedQuery.isEmpty() ||
+                        it.title.contains(trimmedQuery, ignoreCase = true) ||
+                        it.artist.contains(trimmedQuery, ignoreCase = true) ||
+                        it.album.contains(trimmedQuery, ignoreCase = true)
+                }
+                .let { list ->
+                    when (sortOption) {
+                        LibrarySortOption.RECENT -> list.sortedByDescending { it.id }
+                        LibrarySortOption.TITLE -> list.sortedBy { it.title.lowercase() }
+                        LibrarySortOption.ARTIST -> list.sortedBy { it.artist.lowercase() }
+                    }
+                }
+        }
+    } else {
+        emptyList()
+    }
+
+    val playlistChunks = remember(displayPlaylists, isGridView) {
+        if (isGridView && displayPlaylists.isNotEmpty()) displayPlaylists.chunked(2) else emptyList()
+    }
+    val albumChunks = remember(displayAlbums, isGridView) {
+        if (isGridView && displayAlbums.isNotEmpty()) displayAlbums.chunked(2) else emptyList()
+    }
+    val artistChunks = remember(displayArtists, isGridView) {
+        if (isGridView && displayArtists.isNotEmpty()) displayArtists.chunked(2) else emptyList()
     }
 
     LazyColumn(
@@ -776,8 +804,11 @@ private fun LibraryCategoryDrillDown(
                         }
                     }
                 } else if (isGridView) {
-                    val chunks = displayPlaylists.chunked(2)
-                    itemsIndexed(chunks, key = { _, it -> "pl_grid_${it.first().id}_${it.last().id}" }) { rowIndex, chunk ->
+                    itemsIndexed(
+                        playlistChunks,
+                        key = { _, it -> "pl_grid_${it.first().id}_${it.last().id}" },
+                        contentType = { _, _ -> "playlist_grid_row" }
+                    ) { rowIndex, chunk ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -800,7 +831,11 @@ private fun LibraryCategoryDrillDown(
                         }
                     }
                 } else {
-                    itemsIndexed(displayPlaylists, key = { _, it -> "pl_list_${it.id}" }) { index, playlist ->
+                    itemsIndexed(
+                        displayPlaylists,
+                        key = { _, it -> "pl_list_${it.id}" },
+                        contentType = { _, _ -> "playlist_list_row" }
+                    ) { index, playlist ->
                         PlaylistListRow(
                             playlist = playlist,
                             onClick = {
@@ -808,9 +843,7 @@ private fun LibraryCategoryDrillDown(
                                     "playlist/${playlist.id}?name=${Uri.encode(playlist.name)}"
                                 )
                             },
-                            modifier = Modifier
-                                .animateItem()
-                                .staggeredEntrance(index)
+                            modifier = Modifier.staggeredEntrance(index)
                         )
                     }
                 }
@@ -828,8 +861,11 @@ private fun LibraryCategoryDrillDown(
                         )
                     }
                 } else if (isGridView) {
-                    val chunks = displayAlbums.chunked(2)
-                    itemsIndexed(chunks, key = { _, it -> "alb_grid_${it.first().title}_${it.first().tracks.firstOrNull()?.id}" }) { rowIndex, chunk ->
+                    itemsIndexed(
+                        albumChunks,
+                        key = { _, it -> "alb_grid_${it.first().title}_${it.first().tracks.firstOrNull()?.id}" },
+                        contentType = { _, _ -> "album_grid_row" }
+                    ) { rowIndex, chunk ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -850,13 +886,15 @@ private fun LibraryCategoryDrillDown(
                         }
                     }
                 } else {
-                    itemsIndexed(displayAlbums, key = { _, it -> "alb_list_${it.title}_${it.tracks.firstOrNull()?.id}" }) { index, album ->
+                    itemsIndexed(
+                        displayAlbums,
+                        key = { _, it -> "alb_list_${it.title}_${it.tracks.firstOrNull()?.id}" },
+                        contentType = { _, _ -> "album_list_row" }
+                    ) { index, album ->
                         AlbumListRow(
                             album = album,
                             onClick = { navController.navigate("album/${Uri.encode(album.title)}") },
-                            modifier = Modifier
-                                .animateItem()
-                                .staggeredEntrance(index)
+                            modifier = Modifier.staggeredEntrance(index)
                         )
                     }
                 }
@@ -874,8 +912,11 @@ private fun LibraryCategoryDrillDown(
                         )
                     }
                 } else if (isGridView) {
-                    val chunks = displayArtists.chunked(2)
-                    itemsIndexed(chunks, key = { _, it -> "art_grid_${it.first().name}_${it.first().tracks.firstOrNull()?.id}" }) { rowIndex, chunk ->
+                    itemsIndexed(
+                        artistChunks,
+                        key = { _, it -> "art_grid_${it.first().name}_${it.first().tracks.firstOrNull()?.id}" },
+                        contentType = { _, _ -> "artist_grid_row" }
+                    ) { rowIndex, chunk ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -896,13 +937,15 @@ private fun LibraryCategoryDrillDown(
                         }
                     }
                 } else {
-                    itemsIndexed(displayArtists, key = { _, it -> "art_list_${it.name}_${it.tracks.firstOrNull()?.id}" }) { index, artist ->
+                    itemsIndexed(
+                        displayArtists,
+                        key = { _, it -> "art_list_${it.name}_${it.tracks.firstOrNull()?.id}" },
+                        contentType = { _, _ -> "artist_list_row" }
+                    ) { index, artist ->
                         ArtistListRow(
                             artist = artist,
                             onClick = { navController.navigate("artist/${Uri.encode(artist.name)}") },
-                            modifier = Modifier
-                                .animateItem()
-                                .staggeredEntrance(index)
+                            modifier = Modifier.staggeredEntrance(index)
                         )
                     }
                 }
@@ -916,16 +959,18 @@ private fun LibraryCategoryDrillDown(
                             onShuffleAll = { onShuffleAll(displaySongs) }
                         )
                     }
-                    itemsIndexed(displaySongs, key = { _, it -> "song_${it.id}" }) { index, track ->
+                    itemsIndexed(
+                        displaySongs,
+                        key = { _, it -> "song_${it.id}" },
+                        contentType = { _, _ -> "track_row" }
+                    ) { index, track ->
                         TrackItem(
                             track = track,
                             isPlaying = currentTrackId == track.id,
                             isPlaybackPaused = isPlaybackPaused,
                             onClick = { onPlaySong(displaySongs, track) },
                             onMoreClick = { onTrackMoreClick(track) },
-                            modifier = Modifier
-                                .animateItem()
-                                .staggeredEntrance(index)
+                            modifier = Modifier.staggeredEntrance(index)
                         )
                     }
                 } else {

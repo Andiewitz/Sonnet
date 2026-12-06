@@ -120,7 +120,6 @@ class MainActivity : ComponentActivity() {
                 val appContainer = (applicationContext as SonnetApplication).container
                 val audioPlayer = appContainer.audioPlayer
 
-                val currentTrack by audioPlayer.currentTrack.collectAsStateWithLifecycle()
                 var isNowPlayingOpen by rememberSaveable { mutableStateOf(false) }
 
                 val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -154,7 +153,7 @@ class MainActivity : ComponentActivity() {
                 val dismissThresholdPx = with(density) { 140.dp.toPx() }
                 val maxDragRangePx = with(density) { 520.dp.toPx() }
 
-                val effectiveDragOffsetY by animateFloatAsState(
+                val effectiveDragOffsetYState = animateFloatAsState(
                     targetValue = if (isDraggingNowPlaying) nowPlayingDragOffsetY else 0f,
                     animationSpec = if (isDraggingNowPlaying) {
                         androidx.compose.animation.core.snap()
@@ -163,13 +162,8 @@ class MainActivity : ComponentActivity() {
                     },
                     label = "now_playing_drag_y"
                 )
-                val dragProgress = if (isNowPlayingOpen) {
-                    (effectiveDragOffsetY / maxDragRangePx).coerceIn(0f, 1f)
-                } else {
-                    0f
-                }
 
-                val baseBackgroundScale by animateFloatAsState(
+                val baseBackgroundScaleState = animateFloatAsState(
                     targetValue = if (isNowPlayingOpen) 0.96f else 1.0f,
                     animationSpec = if (reducedMotion) {
                         SonnetMotion.reducedFadeTween()
@@ -181,13 +175,8 @@ class MainActivity : ComponentActivity() {
                     },
                     label = "background_scale"
                 )
-                val backgroundScale = if (reducedMotion) {
-                    1.0f
-                } else {
-                    androidx.compose.ui.util.lerp(baseBackgroundScale, 1.0f, dragProgress)
-                }
 
-                val baseScrimAlpha by animateFloatAsState(
+                val baseScrimAlphaState = animateFloatAsState(
                     targetValue = if (isNowPlayingOpen) 0.45f else 0.0f,
                     animationSpec = if (reducedMotion) {
                         SonnetMotion.reducedFadeTween()
@@ -199,20 +188,49 @@ class MainActivity : ComponentActivity() {
                     },
                     label = "scrim_alpha"
                 )
-                val scrimAlpha = androidx.compose.ui.util.lerp(baseScrimAlpha, 0f, dragProgress)
+                val showScrim by remember {
+                    derivedStateOf { baseScrimAlphaState.value > 0.001f }
+                }
+                val isBackgroundOccluded by remember(isNowPlayingOpen, isDraggingNowPlaying) {
+                    derivedStateOf {
+                        isNowPlayingOpen &&
+                            !isDraggingNowPlaying &&
+                            baseScrimAlphaState.value >= 0.449f &&
+                            effectiveDragOffsetYState.value <= 0.5f
+                    }
+                }
 
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(BgPrimary)
                 ) {
-                    // Main Navigation Content (subtly scales back with 0-cost GPU matrix transform)
+                    // Main Navigation Content (subtly scales back with 0-cost GPU matrix transform;
+                    // culled and paused when completely occluded by settled fullscreen Now Playing)
+                    CompositionLocalProvider(
+                        com.example.presentation.theme.LocalIsBackgroundOccluded provides isBackgroundOccluded
+                    ) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                scaleX = backgroundScale
-                                scaleY = backgroundScale
+                                if (isBackgroundOccluded) {
+                                    alpha = 0f
+                                } else {
+                                    alpha = 1f
+                                    val scale = if (reducedMotion) {
+                                        1.0f
+                                    } else {
+                                        val dragProgress = if (isNowPlayingOpen) {
+                                            (effectiveDragOffsetYState.value / maxDragRangePx).coerceIn(0f, 1f)
+                                        } else {
+                                            0f
+                                        }
+                                        androidx.compose.ui.util.lerp(baseBackgroundScaleState.value, 1.0f, dragProgress)
+                                    }
+                                    scaleX = scale
+                                    scaleY = scale
+                                }
                             }
                     ) {
                         val tabOrder = remember {
@@ -397,13 +415,21 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     }
+                    }
 
                     // Scrim overlay over recessed background
-                    if (scrimAlpha > 0f) {
+                    if (isNowPlayingOpen || showScrim) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .graphicsLayer { alpha = scrimAlpha }
+                                .graphicsLayer {
+                                    val dragProgress = if (isNowPlayingOpen) {
+                                        (effectiveDragOffsetYState.value / maxDragRangePx).coerceIn(0f, 1f)
+                                    } else {
+                                        0f
+                                    }
+                                    alpha = androidx.compose.ui.util.lerp(baseScrimAlphaState.value, 0f, dragProgress)
+                                }
                                 .background(Color.Black)
                         )
                     }
@@ -444,71 +470,51 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    // Fullscreen Now Playing Overlay with live drag-to-dismiss and spring settle
-                    AnimatedVisibility(
-                        visible = isNowPlayingOpen && currentTrack != null,
-                        enter = if (reducedMotion) {
-                            fadeIn(SonnetMotion.reducedFadeTween())
-                        } else {
-                            slideInVertically(
-                                initialOffsetY = { fullHeight -> fullHeight },
-                                animationSpec = tween(260, easing = SnappyDecelerateEasing)
-                            )
+                    // Fullscreen Now Playing Overlay scoped in its own composable so track changes
+                    // never recompose the root NavHost shell or floating bottom navigation bar.
+                    NowPlayingOverlayHost(
+                        audioPlayer = audioPlayer,
+                        isNowPlayingOpen = isNowPlayingOpen,
+                        reducedMotion = reducedMotion,
+                        effectiveDragOffsetYState = effectiveDragOffsetYState,
+                        snappyDecelerateEasing = SnappyDecelerateEasing,
+                        snappyAccelerateEasing = SnappyAccelerateEasing,
+                        onClose = { isNowPlayingOpen = false },
+                        onNavigateToAlbum = { albumTitle ->
+                            isNowPlayingOpen = false
+                            navController.navigate("album/${Uri.encode(albumTitle)}")
                         },
-                        exit = if (reducedMotion) {
-                            fadeOut(SonnetMotion.reducedFadeTween())
-                        } else {
-                            slideOutVertically(
-                                targetOffsetY = { fullHeight -> fullHeight },
-                                animationSpec = tween(220, easing = SnappyAccelerateEasing)
-                            )
+                        onNavigateToArtist = { artistName ->
+                            isNowPlayingOpen = false
+                            navController.navigate("artist/${Uri.encode(artistName)}")
                         },
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        currentTrack?.let { track ->
-                            NowPlayingScreen(
-                                trackId = track.id,
-                                onBackClick = { isNowPlayingOpen = false },
-                                onNavigateToAlbum = { albumTitle ->
-                                    isNowPlayingOpen = false
-                                    navController.navigate("album/${Uri.encode(albumTitle)}")
-                                },
-                                onNavigateToArtist = { artistName ->
-                                    isNowPlayingOpen = false
-                                    navController.navigate("artist/${Uri.encode(artistName)}")
-                                },
-                                onVerticalDrag = { delta ->
-                                    isDraggingNowPlaying = true
-                                    val next = (nowPlayingDragOffsetY + delta).coerceAtLeast(0f)
-                                    nowPlayingDragOffsetY = next
-                                    if (next >= dismissThresholdPx && !hasCrossedDismissThreshold) {
-                                        hasCrossedDismissThreshold = true
-                                        haptics.gestureStart()
-                                    } else if (next < dismissThresholdPx && hasCrossedDismissThreshold) {
-                                        hasCrossedDismissThreshold = false
-                                    }
-                                },
-                                onVerticalDragEnd = {
-                                    if (nowPlayingDragOffsetY >= dismissThresholdPx) {
-                                        isDraggingNowPlaying = false
-                                        isNowPlayingOpen = false
-                                    } else {
-                                        isDraggingNowPlaying = false
-                                        nowPlayingDragOffsetY = 0f
-                                        hasCrossedDismissThreshold = false
-                                    }
-                                },
-                                onVerticalDragCancel = {
-                                    isDraggingNowPlaying = false
-                                    nowPlayingDragOffsetY = 0f
-                                    hasCrossedDismissThreshold = false
-                                },
-                                modifier = Modifier.graphicsLayer {
-                                    translationY = if (reducedMotion) 0f else effectiveDragOffsetY
-                                }
-                            )
+                        onVerticalDrag = { delta ->
+                            isDraggingNowPlaying = true
+                            val next = (nowPlayingDragOffsetY + delta).coerceAtLeast(0f)
+                            nowPlayingDragOffsetY = next
+                            if (next >= dismissThresholdPx && !hasCrossedDismissThreshold) {
+                                hasCrossedDismissThreshold = true
+                                haptics.gestureStart()
+                            } else if (next < dismissThresholdPx && hasCrossedDismissThreshold) {
+                                hasCrossedDismissThreshold = false
+                            }
+                        },
+                        onVerticalDragEnd = {
+                            if (nowPlayingDragOffsetY >= dismissThresholdPx) {
+                                isDraggingNowPlaying = false
+                                isNowPlayingOpen = false
+                            } else {
+                                isDraggingNowPlaying = false
+                                nowPlayingDragOffsetY = 0f
+                                hasCrossedDismissThreshold = false
+                            }
+                        },
+                        onVerticalDragCancel = {
+                            isDraggingNowPlaying = false
+                            nowPlayingDragOffsetY = 0f
+                            hasCrossedDismissThreshold = false
                         }
-                    }
+                    )
                 }
             }
         }
@@ -559,6 +565,60 @@ fun MainMiniPlayer(
                     modifier = Modifier.widthIn(max = 576.dp)
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun NowPlayingOverlayHost(
+    audioPlayer: com.example.player.AudioPlayer,
+    isNowPlayingOpen: Boolean,
+    reducedMotion: Boolean,
+    effectiveDragOffsetYState: State<Float>,
+    snappyDecelerateEasing: androidx.compose.animation.core.Easing,
+    snappyAccelerateEasing: androidx.compose.animation.core.Easing,
+    onClose: () -> Unit,
+    onNavigateToAlbum: (String) -> Unit,
+    onNavigateToArtist: (String) -> Unit,
+    onVerticalDrag: (Float) -> Unit,
+    onVerticalDragEnd: () -> Unit,
+    onVerticalDragCancel: () -> Unit
+) {
+    val currentTrack by audioPlayer.currentTrack.collectAsStateWithLifecycle()
+
+    AnimatedVisibility(
+        visible = isNowPlayingOpen && currentTrack != null,
+        enter = if (reducedMotion) {
+            fadeIn(SonnetMotion.reducedFadeTween())
+        } else {
+            slideInVertically(
+                initialOffsetY = { fullHeight -> fullHeight },
+                animationSpec = tween(260, easing = snappyDecelerateEasing)
+            )
+        },
+        exit = if (reducedMotion) {
+            fadeOut(SonnetMotion.reducedFadeTween())
+        } else {
+            slideOutVertically(
+                targetOffsetY = { fullHeight -> fullHeight },
+                animationSpec = tween(220, easing = snappyAccelerateEasing)
+            )
+        },
+        modifier = Modifier.fillMaxSize()
+    ) {
+        currentTrack?.let { track ->
+            NowPlayingScreen(
+                trackId = track.id,
+                onBackClick = onClose,
+                onNavigateToAlbum = onNavigateToAlbum,
+                onNavigateToArtist = onNavigateToArtist,
+                onVerticalDrag = onVerticalDrag,
+                onVerticalDragEnd = onVerticalDragEnd,
+                onVerticalDragCancel = onVerticalDragCancel,
+                modifier = Modifier.graphicsLayer {
+                    translationY = if (reducedMotion) 0f else effectiveDragOffsetYState.value
+                }
+            )
         }
     }
 }

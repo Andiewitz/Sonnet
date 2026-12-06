@@ -9,7 +9,8 @@ class AlwaysNavigablePlayer(
     private val onNext: (() -> Unit)? = null,
     private val onPrevious: (() -> Unit)? = null,
     private val onSetShuffleMode: ((Boolean) -> Unit)? = null,
-    private val onSetRepeatMode: ((Int) -> Unit)? = null
+    private val onSetRepeatMode: ((Int) -> Unit)? = null,
+    private val isSuppressingVolumeEvents: () -> Boolean = { false }
 ) : ForwardingPlayer(player) {
 
     private val wrappedListeners = IdentityHashMap<Player.Listener, Player.Listener>()
@@ -116,7 +117,18 @@ class AlwaysNavigablePlayer(
             delegate.onAvailableCommandsChanged(injectCommands(availableCommands))
         }
 
+        override fun onVolumeChanged(volume: Float) {
+            if (isSuppressingVolumeEvents()) return
+            delegate.onVolumeChanged(volume)
+        }
+
         override fun onEvents(player: Player, events: Player.Events) {
+            if (isSuppressingVolumeEvents() &&
+                events.size() == 1 &&
+                events.contains(Player.EVENT_VOLUME_CHANGED)
+            ) {
+                return
+            }
             delegate.onEvents(this@AlwaysNavigablePlayer, events)
         }
     }

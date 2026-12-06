@@ -21,12 +21,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.example.presentation.theme.LocalMotionSettings
 import com.example.presentation.theme.Radius1
@@ -35,27 +36,29 @@ import com.example.presentation.theme.Radius3
 import com.example.presentation.theme.Surface1
 import com.example.presentation.theme.Surface2
 
-val LocalShimmerAlpha = compositionLocalOf<Float?> { null }
+val LocalShimmerAlpha = staticCompositionLocalOf<State<Float>?> { null }
 
 @Composable
-fun ProvideShimmer(content: @Composable () -> Unit) {
+fun ProvideShimmer(
+    enabled: Boolean = true,
+    content: @Composable () -> Unit
+) {
     val reducedMotion = LocalMotionSettings.current.reducedMotion
-    val alpha = if (reducedMotion) {
-        0.65f
-    } else {
-        val infiniteTransition = rememberInfiniteTransition(label = "sharedPulse")
-        val animatedAlpha by infiniteTransition.animateFloat(
-            initialValue = 0.45f,
-            targetValue = 0.90f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1400, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "sharedPulseAlpha"
-        )
-        animatedAlpha
+    if (!enabled || reducedMotion) {
+        content()
+        return
     }
-    CompositionLocalProvider(LocalShimmerAlpha provides alpha) {
+    val infiniteTransition = rememberInfiniteTransition(label = "sharedPulse")
+    val animatedAlphaState = infiniteTransition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 0.90f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "sharedPulseAlpha"
+    )
+    CompositionLocalProvider(LocalShimmerAlpha provides animatedAlphaState) {
         content()
     }
 }
@@ -66,29 +69,30 @@ fun SkeletonBox(
     shape: Shape = RoundedCornerShape(Radius3)
 ) {
     val reducedMotion = LocalMotionSettings.current.reducedMotion
-    val providedAlpha = LocalShimmerAlpha.current
-    val alpha = when {
-        providedAlpha != null -> providedAlpha
-        reducedMotion -> 0.65f
-        else -> {
-            val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-            val animatedAlpha by infiniteTransition.animateFloat(
-                initialValue = 0.45f,
-                targetValue = 0.90f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 1400, easing = FastOutSlowInEasing),
-                    repeatMode = RepeatMode.Reverse
-                ),
-                label = "pulseAlpha"
-            )
-            animatedAlpha
-        }
+    val providedAlphaState = LocalShimmerAlpha.current
+    val fallbackAlphaState = if (providedAlphaState == null && !reducedMotion) {
+        val infiniteTransition = rememberInfiniteTransition(label = "pulse")
+        infiniteTransition.animateFloat(
+            initialValue = 0.45f,
+            targetValue = 0.90f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1400, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "pulseAlpha"
+        )
+    } else {
+        null
     }
+    val activeAlphaState = providedAlphaState ?: fallbackAlphaState
 
     Box(
         modifier = modifier
+            .graphicsLayer {
+                alpha = activeAlphaState?.value ?: 0.65f
+            }
             .clip(shape)
-            .background(Surface2.copy(alpha = alpha))
+            .background(Surface2)
     )
 }
 

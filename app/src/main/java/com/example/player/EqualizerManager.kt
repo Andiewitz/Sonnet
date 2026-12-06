@@ -10,13 +10,13 @@ import android.util.Log
 import com.example.data.datastore.UserPreferencesDataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -28,26 +28,34 @@ enum class EqualizerPreset(
     val bandGains: List<Int>        // Gains in dB * 10 (-120 to +120 = -12.0dB to +12.0dB) for [60Hz, 230Hz, 910Hz, 3.6kHz, 14kHz]
 ) {
     FLAT("Flat", 0, 0, listOf(0, 0, 0, 0, 0)),
-    BASS("Bass Boost", 800, 150, listOf(90, 50, -20, 20, 40)),        // Rich +9dB sub-bass and 80% hardware BassBoost
-    ROCK("Rock", 450, 300, listOf(70, 30, -35, 55, 80)),              // Classic rock V-curve for heavy riffs & crisp cymbals
-    POP("Pop", 350, 400, listOf(40, 20, 50, 60, 50)),                 // Punchy radio presence and bright vocal clarity
-    VOCAL_BOOST("Vocal Clarity", 0, 200, listOf(-60, -30, 70, 85, 40)), // Low cut (-6dB), prominent vocal core (+7 to +8.5dB)
-    ELECTRONIC("Electronic", 850, 450, listOf(100, 50, -30, 50, 90)), // Thunderous 10dB sub kick & sizzling synth highs
-    ACOUSTIC("Acoustic", 250, 350, listOf(40, 35, 15, 50, 70)),       // Natural warm low-end and airy string shimmer
-    THREE_D("3D Surround", 400, 850, listOf(50, 20, 30, 50, 70)),     // Immersive 85% spatial widening & dynamic soundstage
+    BASS("Bass Boost", 800, 150, listOf(90, 50, -20, 20, 40)),
+    ROCK("Rock", 450, 300, listOf(70, 30, -35, 55, 80)),
+    POP("Pop", 350, 400, listOf(40, 20, 50, 60, 50)),
+    VOCAL_BOOST("Vocal Clarity", 0, 200, listOf(-60, -30, 70, 85, 40)),
+    ELECTRONIC("Electronic", 850, 450, listOf(100, 50, -30, 50, 90)),
+    ACOUSTIC("Acoustic", 250, 350, listOf(40, 35, 15, 50, 70)),
+    THREE_D("3D Surround", 400, 850, listOf(50, 20, 30, 50, 70)),
     CUSTOM("Custom", 0, 0, listOf(0, 0, 0, 0, 0))
 }
 
 @Suppress("DEPRECATION")
+@OptIn(ExperimentalCoroutinesApi::class)
 class EqualizerManager(
     private val context: Context,
     private val userPreferencesDataStore: UserPreferencesDataStore,
     private val coroutineScope: CoroutineScope = CoroutineScope(Dispatchers.IO)
 ) {
+    // Strictly serialized background dispatcher so native AudioEffect Binder IPC never blocks Main Thread.
+    private val effectDispatcher = Dispatchers.IO.limitedParallelism(1)
+
     private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
     private var virtualizer: Virtualizer? = null
     private var isHardwareBassSupported: Boolean = false
+    private var isHardwareVirtualizerSupported: Boolean = false
+    private var cachedMinRangeMb: Int = -1500
+    private var cachedMaxRangeMb: Int = 1500
+    private var cachedNumBands: Int = 0
 
     private val _isEnabled = MutableStateFlow(true)
     val isEnabled: StateFlow<Boolean> = _isEnabled.asStateFlow()
@@ -69,23 +77,31 @@ class EqualizerManager(
     val bandFrequencyLabels: StateFlow<List<String>> = _bandFrequencyLabels.asStateFlow()
 
     private var currentAudioSessionId: Int = 0
+    private var hasBroadcastedOpenSession: Boolean = false
     private var persistJob: Job? = null
+    private val stateLock = Any()
+    private var hasUserMutation: Boolean = false
 
     init {
-        coroutineScope.launch {
+        coroutineScope.launch(effectDispatcher) {
             try {
                 val snapshot = userPreferencesDataStore.getInitialEqualizerSnapshot()
-                _isEnabled.value = snapshot.enabled
-                _bassLevel.value = snapshot.bass
-                _virtualizerLevel.value = snapshot.virtualizer
-                _bandGains.value = snapshot.bandGains
-                _currentPreset.value = EqualizerPreset.entries.find { it.name == snapshot.presetName }
-                    ?: EqualizerPreset.CUSTOM
-
-                withContext(Dispatchers.Main.immediate) {
-                    if (equalizer != null || bassBoost != null || virtualizer != null) {
-                        applyAllSettings()
+                val applied = synchronized(stateLock) {
+                    if (hasUserMutation) {
+                        false
+                    } else {
+                        _isEnabled.value = snapshot.enabled
+                        _bassLevel.value = snapshot.bass
+                        _virtualizerLevel.value = snapshot.virtualizer
+                        _bandGains.value = snapshot.bandGains
+                        _currentPreset.value = EqualizerPreset.entries.find { it.name == snapshot.presetName }
+                            ?: EqualizerPreset.CUSTOM
+                        true
                     }
+                }
+
+                if (applied && currentAudioSessionId > 0) {
+                    syncNativeEffectsLocked()
                 }
             } catch (e: Exception) {
                 Log.e("EqualizerManager", "Error restoring equalizer settings: ${e.message}")
@@ -93,77 +109,133 @@ class EqualizerManager(
         }
     }
 
+    private fun hasActiveDspEffect(): Boolean {
+        if (!_isEnabled.value) return false
+        if (_bassLevel.value > 0 || _virtualizerLevel.value > 0) return true
+        return _bandGains.value.any { it != 0 }
+    }
+
     fun ensureSessionBound(audioSessionId: Int) {
         if (audioSessionId <= 0) return
-        if (currentAudioSessionId != audioSessionId || equalizer == null) {
-            bindAudioSession(audioSessionId)
-        } else {
-            runCatching {
-                val eq = equalizer ?: return
-                if (eq.enabled != _isEnabled.value) {
-                    eq.enabled = _isEnabled.value
+        coroutineScope.launch(effectDispatcher) {
+            if (currentAudioSessionId != audioSessionId) {
+                bindAudioSessionLocked(audioSessionId)
+            } else if (!hasActiveDspEffect()) {
+                if (equalizer != null || bassBoost != null || virtualizer != null) {
+                    releaseEffectsKeepSessionLocked()
                 }
-                applyAllSettings()
-            }.onFailure {
-                // Rebind cleanly if native AudioEffect handle became stale across track switches
-                bindAudioSession(audioSessionId)
+            } else {
+                val ok = runCatching {
+                    syncNativeEffectsLocked()
+                }.isSuccess
+                if (!ok) {
+                    releaseEffectsKeepSessionLocked()
+                    syncNativeEffectsLocked()
+                }
             }
         }
     }
 
     fun bindAudioSession(audioSessionId: Int) {
         if (audioSessionId <= 0) return
-        if (currentAudioSessionId == audioSessionId && equalizer != null) {
-            applyAllSettings()
+        coroutineScope.launch(effectDispatcher) {
+            bindAudioSessionLocked(audioSessionId)
+        }
+    }
+
+    private fun bindAudioSessionLocked(audioSessionId: Int) {
+        if (audioSessionId <= 0) return
+        if (currentAudioSessionId == audioSessionId) {
+            syncNativeEffectsLocked()
             return
         }
 
-        release()
+        releaseLocked()
         currentAudioSessionId = audioSessionId
+        syncNativeEffectsLocked()
+    }
 
-        runCatching {
-            val openIntent = Intent(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION).apply {
-                putExtra(AudioEffect.EXTRA_AUDIO_SESSION, audioSessionId)
-                putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.packageName)
-                putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
-            }
-            context.sendBroadcast(openIntent)
-        }.onFailure { e ->
-            Log.w("EqualizerManager", "Audio effect broadcast failed: ${e.message}")
+    private fun syncNativeEffectsLocked() {
+        val sessionId = currentAudioSessionId
+        if (sessionId <= 0) return
+
+        val enabled = _isEnabled.value
+        val bass = _bassLevel.value
+        val virt = _virtualizerLevel.value
+        val hasNonZeroBand = _bandGains.value.any { it != 0 }
+
+        if (!enabled || (bass == 0 && virt == 0 && !hasNonZeroBand)) {
+            releaseEffectsKeepSessionLocked()
+            return
         }
 
-        // Isolate each native AudioEffect so an unsupported BassBoost/Virtualizer HAL never breaks Equalizer
-        equalizer = createWithPriorityFallback(audioSessionId) { priority, sessionId ->
-            Equalizer(priority, sessionId).apply {
-                enabled = _isEnabled.value
-            }
-        }
-
-        bassBoost = createWithPriorityFallback(audioSessionId) { priority, sessionId ->
-            BassBoost(priority, sessionId).apply {
-                enabled = _isEnabled.value
-                if (strengthSupported) {
-                    setStrength((_bassLevel.value * 10).coerceIn(0, 1000).toShort())
+        if (!hasBroadcastedOpenSession) {
+            hasBroadcastedOpenSession = true
+            runCatching {
+                val openIntent = Intent(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION).apply {
+                    putExtra(AudioEffect.EXTRA_AUDIO_SESSION, sessionId)
+                    putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.packageName)
+                    putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
                 }
+                context.sendBroadcast(openIntent)
+            }.onFailure { e ->
+                Log.w("EqualizerManager", "Audio effect broadcast failed: ${e.message}")
             }
         }
-        isHardwareBassSupported = runCatching { bassBoost?.strengthSupported == true }.getOrDefault(false)
 
-        virtualizer = createWithPriorityFallback(audioSessionId) { priority, sessionId ->
-            Virtualizer(priority, sessionId).apply {
-                enabled = _isEnabled.value
-                if (strengthSupported) {
-                    setStrength((_virtualizerLevel.value * 10).coerceIn(0, 1000).toShort())
+        // Lazily bind BassBoost only when bass > 0
+        if (bass > 0) {
+            if (bassBoost == null) {
+                bassBoost = createWithPriorityFallback(sessionId) { priority, sid ->
+                    BassBoost(priority, sid).apply { this.enabled = true }
                 }
+                isHardwareBassSupported = runCatching { bassBoost?.strengthSupported == true }.getOrDefault(false)
             }
+            applyBassEffectLocked()
+        } else if (bassBoost != null) {
+            runCatching { bassBoost?.release() }
+            bassBoost = null
+            isHardwareBassSupported = false
         }
 
-        updateBandFrequencies()
-        applyAllSettings()
-        Log.d(
-            "EqualizerManager",
-            "Bound session=$audioSessionId eq=${equalizer != null} bass=$isHardwareBassSupported virt=${virtualizer != null}"
-        )
+        // Lazily bind Virtualizer only when virtualizer > 0
+        if (virt > 0) {
+            if (virtualizer == null) {
+                virtualizer = createWithPriorityFallback(sessionId) { priority, sid ->
+                    Virtualizer(priority, sid).apply { this.enabled = true }
+                }
+                isHardwareVirtualizerSupported = runCatching { virtualizer?.strengthSupported == true }.getOrDefault(false)
+            }
+            applyVirtualizerEffectLocked()
+        } else if (virtualizer != null) {
+            runCatching { virtualizer?.release() }
+            virtualizer = null
+            isHardwareVirtualizerSupported = false
+        }
+
+        // Lazily bind Equalizer only when band gains are non-zero or software bass shelf fallback is needed
+        val needsEq = hasNonZeroBand || (bass > 0 && !isHardwareBassSupported)
+        if (needsEq) {
+            if (equalizer == null) {
+                equalizer = createWithPriorityFallback(sessionId) { priority, sid ->
+                    Equalizer(priority, sid).apply { this.enabled = true }
+                }
+                equalizer?.let { eq ->
+                    runCatching {
+                        val range = eq.bandLevelRange
+                        cachedMinRangeMb = range?.getOrNull(0)?.toInt() ?: -1500
+                        cachedMaxRangeMb = range?.getOrNull(1)?.toInt() ?: 1500
+                        cachedNumBands = eq.numberOfBands.toInt().coerceAtLeast(0)
+                    }
+                }
+                updateBandFrequenciesLocked()
+            }
+            applyBandGainsLocked()
+        } else if (equalizer != null) {
+            runCatching { equalizer?.release() }
+            equalizer = null
+            cachedNumBands = 0
+        }
     }
 
     private inline fun <T> createWithPriorityFallback(
@@ -182,10 +254,10 @@ class EqualizerManager(
         }
     }
 
-    private fun updateBandFrequencies() {
+    private fun updateBandFrequenciesLocked() {
         val eq = equalizer ?: return
         try {
-            val count = eq.numberOfBands.toInt()
+            val count = cachedNumBands
             if (count <= 0) return
 
             val targetIndices = if (count == 5) {
@@ -215,53 +287,75 @@ class EqualizerManager(
     }
 
     fun setEnabled(enabled: Boolean) {
-        _isEnabled.value = enabled
-        runCatching { equalizer?.enabled = enabled }
-        runCatching { bassBoost?.enabled = enabled }
-        runCatching { virtualizer?.enabled = enabled }
-        if (enabled) {
-            applyAllSettings()
+        synchronized(stateLock) {
+            hasUserMutation = true
+            _isEnabled.value = enabled
+        }
+        coroutineScope.launch(effectDispatcher) {
+            syncNativeEffectsLocked()
         }
         persistSettings(immediate = true)
     }
 
     fun selectPreset(preset: EqualizerPreset) {
-        _currentPreset.value = preset
-        if (preset != EqualizerPreset.CUSTOM) {
-            _bassLevel.value = (preset.bassStrength / 10).coerceIn(0, 100)
-            _virtualizerLevel.value = (preset.virtualizerStrength / 10).coerceIn(0, 100)
-            _bandGains.value = preset.bandGains
+        synchronized(stateLock) {
+            hasUserMutation = true
+            _currentPreset.value = preset
+            if (preset != EqualizerPreset.CUSTOM) {
+                _bassLevel.value = (preset.bassStrength / 10).coerceIn(0, 100)
+                _virtualizerLevel.value = (preset.virtualizerStrength / 10).coerceIn(0, 100)
+                _bandGains.value = preset.bandGains
+            }
         }
-        applyAllSettings()
+        coroutineScope.launch(effectDispatcher) {
+            syncNativeEffectsLocked()
+        }
         persistSettings(immediate = true)
     }
 
     fun setBass(level: Int) {
         val clamped = level.coerceIn(0, 100)
-        _bassLevel.value = clamped
-        checkIfCustom()
-        applyBassEffect()
-        if (!isHardwareBassSupported) {
-            applyBandGains()
+        synchronized(stateLock) {
+            hasUserMutation = true
+            _bassLevel.value = clamped
+            checkIfCustom()
+        }
+        coroutineScope.launch(effectDispatcher) {
+            syncNativeEffectsLocked()
         }
         persistSettings()
     }
 
     fun setVirtualizer(level: Int) {
         val clamped = level.coerceIn(0, 100)
-        _virtualizerLevel.value = clamped
-        checkIfCustom()
-        applyVirtualizerEffect()
+        synchronized(stateLock) {
+            hasUserMutation = true
+            _virtualizerLevel.value = clamped
+            checkIfCustom()
+        }
+        coroutineScope.launch(effectDispatcher) {
+            syncNativeEffectsLocked()
+        }
         persistSettings()
     }
 
     fun setBandGain(bandIndex: Int, gain: Int) {
-        val current = _bandGains.value.toMutableList()
-        if (bandIndex in current.indices) {
-            current[bandIndex] = gain.coerceIn(-120, 120)
-            _bandGains.value = current
-            checkIfCustom()
-            applyBandGains()
+        val updated = synchronized(stateLock) {
+            val current = _bandGains.value.toMutableList()
+            if (bandIndex in current.indices) {
+                hasUserMutation = true
+                current[bandIndex] = gain.coerceIn(-120, 120)
+                _bandGains.value = current
+                checkIfCustom()
+                true
+            } else {
+                false
+            }
+        }
+        if (updated) {
+            coroutineScope.launch(effectDispatcher) {
+                syncNativeEffectsLocked()
+            }
             persistSettings()
         }
     }
@@ -278,17 +372,17 @@ class EqualizerManager(
         }
     }
 
-    private fun applyAllSettings() {
-        applyBassEffect()
-        applyVirtualizerEffect()
-        applyBandGains()
+    private fun applyAllSettingsLocked() {
+        applyBassEffectLocked()
+        applyVirtualizerEffectLocked()
+        applyBandGainsLocked()
     }
 
-    private fun applyBassEffect() {
+    private fun applyBassEffectLocked() {
         runCatching {
             bassBoost?.let { effect ->
                 effect.enabled = _isEnabled.value
-                if (effect.strengthSupported) {
+                if (isHardwareBassSupported) {
                     effect.setStrength((_bassLevel.value * 10).coerceIn(0, 1000).toShort())
                 }
             }
@@ -297,11 +391,11 @@ class EqualizerManager(
         }
     }
 
-    private fun applyVirtualizerEffect() {
+    private fun applyVirtualizerEffectLocked() {
         runCatching {
             virtualizer?.let { effect ->
                 effect.enabled = _isEnabled.value
-                if (effect.strengthSupported) {
+                if (isHardwareVirtualizerSupported) {
                     effect.setStrength((_virtualizerLevel.value * 10).coerceIn(0, 1000).toShort())
                 }
             }
@@ -310,16 +404,14 @@ class EqualizerManager(
         }
     }
 
-    private fun applyBandGains() {
+    private fun applyBandGainsLocked() {
         val eq = equalizer ?: return
+        val numBands = cachedNumBands
+        if (numBands <= 0) return
         try {
-            val minRange = eq.bandLevelRange?.getOrNull(0)?.toInt() ?: -1500
-            val maxRange = eq.bandLevelRange?.getOrNull(1)?.toInt() ?: 1500
-            val numBands = eq.numberOfBands.toInt()
-            if (numBands <= 0) return
-
+            val minRange = cachedMinRangeMb
+            val maxRange = cachedMaxRangeMb
             val gains = _bandGains.value
-            // Blend software bass warmth if hardware BassBoost strength is unsupported
             val bassFallbackDb10 = if (!isHardwareBassSupported) (_bassLevel.value * 0.7f) else 0f
 
             for (i in 0 until numBands) {
@@ -360,7 +452,7 @@ class EqualizerManager(
         val gains = _bandGains.value
 
         persistJob?.cancel()
-        persistJob = coroutineScope.launch {
+        persistJob = coroutineScope.launch(Dispatchers.IO) {
             if (!immediate) {
                 delay(300)
             }
@@ -379,7 +471,14 @@ class EqualizerManager(
     }
 
     fun release() {
-        if (currentAudioSessionId > 0) {
+        coroutineScope.launch(effectDispatcher) {
+            releaseLocked()
+        }
+    }
+
+    private fun releaseEffectsKeepSessionLocked() {
+        if (hasBroadcastedOpenSession && currentAudioSessionId > 0) {
+            hasBroadcastedOpenSession = false
             runCatching {
                 val closeIntent = Intent(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION).apply {
                     putExtra(AudioEffect.EXTRA_AUDIO_SESSION, currentAudioSessionId)
@@ -397,6 +496,12 @@ class EqualizerManager(
         bassBoost = null
         virtualizer = null
         isHardwareBassSupported = false
+        isHardwareVirtualizerSupported = false
+        cachedNumBands = 0
+    }
+
+    private fun releaseLocked() {
+        releaseEffectsKeepSessionLocked()
         currentAudioSessionId = 0
     }
 }

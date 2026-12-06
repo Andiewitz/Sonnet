@@ -28,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -40,6 +41,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -110,24 +112,25 @@ fun AppBottomNavigationBar(
             ) {
                 val slotWidth = maxWidth / 3f
                 val targetOffset = if (selectedTabIndex >= 0) slotWidth * selectedTabIndex else 0.dp
-                val pillOffsetX by animateDpAsState(
+                val pillOffsetXState = animateDpAsState(
                     targetValue = targetOffset,
                     animationSpec = if (reducedMotion) SonnetMotion.reducedFadeTween() else SonnetMotion.flexSpring(),
                     label = "tab_pill_offset"
                 )
-                val pillAlpha by animateFloatAsState(
+                val pillAlphaState = animateFloatAsState(
                     targetValue = if (selectedTabIndex >= 0) 1f else 0f,
                     animationSpec = if (reducedMotion) SonnetMotion.reducedFadeTween() else SonnetMotion.stateTween(),
                     label = "tab_pill_alpha"
                 )
+                val showPill by remember { derivedStateOf { pillAlphaState.value > 0.01f } }
 
-                if (pillAlpha > 0.01f) {
+                if (showPill) {
                     Box(
                         modifier = Modifier
-                            .offset(x = pillOffsetX)
+                            .offset { IntOffset(pillOffsetXState.value.roundToPx(), 0) }
                             .width(slotWidth)
                             .fillMaxHeight()
-                            .graphicsLayer { alpha = pillAlpha }
+                            .graphicsLayer { alpha = pillAlphaState.value }
                             .clip(PillShape)
                             .background(Color.White.copy(alpha = 0.09f))
                     )
@@ -188,7 +191,7 @@ fun AppBottomNavigationBar(
             animationSpec = if (reducedMotion) SonnetMotion.reducedFadeTween() else SonnetMotion.stateTween(),
             label = "search_btn_bg"
         )
-        val searchIconScale by animateFloatAsState(
+        val searchIconScaleState = animateFloatAsState(
             targetValue = if (!reducedMotion && isSearchSelected) 1.08f else 1f,
             animationSpec = if (reducedMotion) SonnetMotion.reducedFadeTween() else SonnetMotion.iconPopSpring(),
             label = "search_icon_scale"
@@ -222,8 +225,9 @@ fun AppBottomNavigationBar(
                     modifier = Modifier
                         .size(24.dp)
                         .graphicsLayer {
-                            scaleX = searchIconScale
-                            scaleY = searchIconScale
+                            val s = searchIconScaleState.value
+                            scaleX = s
+                            scaleY = s
                         }
                 )
             }
@@ -248,7 +252,7 @@ private fun GlassNavItem(
         animationSpec = if (reducedMotion) SonnetMotion.reducedFadeTween() else SonnetMotion.stateTween(),
         label = "nav_content_color"
     )
-    val iconScale by animateFloatAsState(
+    val iconScaleState = animateFloatAsState(
         targetValue = if (!reducedMotion && selected) 1.08f else 1f,
         animationSpec = if (reducedMotion) SonnetMotion.reducedFadeTween() else SonnetMotion.iconPopSpring(),
         label = "nav_icon_scale"
@@ -274,7 +278,11 @@ private fun GlassNavItem(
             tint = contentColor,
             modifier = Modifier
                 .size(24.dp)
-                .graphicsLayer(scaleX = iconScale, scaleY = iconScale)
+                .graphicsLayer {
+                    val s = iconScaleState.value
+                    scaleX = s
+                    scaleY = s
+                }
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(

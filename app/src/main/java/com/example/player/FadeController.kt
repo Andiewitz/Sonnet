@@ -2,6 +2,7 @@ package com.example.player
 
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.CancellationException
@@ -82,14 +83,15 @@ class FadeController(
 
         activeJob = scope.launch(Dispatchers.Main.immediate) {
             try {
-                val startTime = System.currentTimeMillis()
+                val startTime = SystemClock.elapsedRealtime()
                 val totalMs = durationMs.toFloat()
                 while (isActive) {
-                    val elapsed = System.currentTimeMillis() - startTime
+                    val elapsed = SystemClock.elapsedRealtime() - startTime
                     val fraction = if (totalMs > 0f) (elapsed / totalMs).coerceIn(0f, 1f) else 1f
-                    safeSetVolume(fraction)
+                    val eased = fraction * fraction * (3f - 2f * fraction)
+                    safeSetVolume(eased)
                     if (fraction >= 1.0f) break
-                    delay(25L)
+                    delay(32L)
                 }
             } catch (e: CancellationException) {
                 // Normal when cancelled by user action
@@ -129,14 +131,15 @@ class FadeController(
         activeJob = scope.launch(Dispatchers.Main.immediate) {
             try {
                 // Phase 1: Fade out
-                val fadeOutStart = System.currentTimeMillis()
+                val fadeOutStart = SystemClock.elapsedRealtime()
                 val fadeOutTotal = halfDuration.toFloat()
                 while (isActive) {
-                    val elapsed = System.currentTimeMillis() - fadeOutStart
+                    val elapsed = SystemClock.elapsedRealtime() - fadeOutStart
                     val fraction = if (fadeOutTotal > 0f) (elapsed / fadeOutTotal).coerceIn(0f, 1f) else 1f
-                    safeSetVolume((1f - fraction).coerceIn(0f, 1f))
+                    val eased = fraction * fraction * (3f - 2f * fraction)
+                    safeSetVolume((1f - eased).coerceIn(0f, 1f))
                     if (fraction >= 1.0f) break
-                    delay(25L)
+                    delay(32L)
                 }
 
                 safeSetVolume(0.0f)
@@ -145,14 +148,15 @@ class FadeController(
                 onSwitch()
 
                 // Phase 3: Fade in
-                val fadeInStart = System.currentTimeMillis()
+                val fadeInStart = SystemClock.elapsedRealtime()
                 val fadeInTotal = halfDuration.toFloat()
                 while (isActive) {
-                    val elapsed = System.currentTimeMillis() - fadeInStart
+                    val elapsed = SystemClock.elapsedRealtime() - fadeInStart
                     val fraction = if (fadeInTotal > 0f) (elapsed / fadeInTotal).coerceIn(0f, 1f) else 1f
-                    safeSetVolume(fraction.coerceIn(0f, 1f))
+                    val eased = fraction * fraction * (3f - 2f * fraction)
+                    safeSetVolume(eased.coerceIn(0f, 1f))
                     if (fraction >= 1.0f) break
-                    delay(25L)
+                    delay(32L)
                 }
             } catch (e: CancellationException) {
                 // Normal when cancelled by user action

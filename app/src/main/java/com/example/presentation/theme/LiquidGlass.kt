@@ -15,6 +15,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -23,6 +24,14 @@ import androidx.compose.ui.unit.dp
  * (tab bar, search button, mini player, floating controls, menus).
  * Content surfaces (cards, tiles, rows) must use opaque Surface1 / Surface2.
  */
+private val GlassSheenBrush = Brush.verticalGradient(
+    colors = listOf(
+        Color.White.copy(alpha = 0.09f),
+        Color.Transparent
+    )
+)
+private val GlassBorderStroke = BorderStroke(1.dp, GlassBorder)
+
 @Composable
 fun LiquidGlassSurface(
     modifier: Modifier = Modifier,
@@ -34,25 +43,20 @@ fun LiquidGlassSurface(
     val containerColor = if (reducedTransparency) Surface2 else GlassBg
 
     Surface(
-        modifier = modifier.shadow(
-            elevation = elevation,
-            shape = shape,
-            ambientColor = GlassShadow,
-            spotColor = GlassShadow
-        ),
+        modifier = modifier
+            .graphicsLayer {}
+            .shadow(
+                elevation = elevation,
+                shape = shape,
+                ambientColor = GlassShadow,
+                spotColor = GlassShadow
+            ),
         shape = shape,
         color = containerColor,
-        border = BorderStroke(1.dp, GlassBorder)
+        border = GlassBorderStroke
     ) {
         Box(
-            modifier = Modifier.background(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.09f),
-                        Color.Transparent
-                    )
-                )
-            ),
+            modifier = Modifier.background(brush = GlassSheenBrush),
             content = content
         )
     }

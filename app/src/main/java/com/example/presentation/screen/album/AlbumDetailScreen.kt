@@ -343,11 +343,13 @@ fun AlbumDetailScreen(
                         }
                     }
                 } else {
-                    itemsIndexed(tracks, key = { _, track -> track.id }) { index, track ->
+                    itemsIndexed(
+                        tracks,
+                        key = { _, track -> track.id },
+                        contentType = { _, _ -> "track_row" }
+                    ) { index, track ->
                         Column(
-                            modifier = Modifier
-                                .animateItem()
-                                .staggeredEntrance(index)
+                            modifier = Modifier.staggeredEntrance(index)
                         ) {
                             TrackItem(
                                 track = track,

@@ -4,6 +4,7 @@ import android.provider.Settings
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.SpringSpec
@@ -15,7 +16,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -27,23 +28,31 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -53,6 +62,12 @@ data class MotionSettings(
 )
 
 val LocalMotionSettings = staticCompositionLocalOf { MotionSettings() }
+
+/**
+ * True while a fullscreen overlay (e.g. Now Playing) completely covers the background NavHost
+ * and is not currently being dragged/transitioned, allowing hidden infinite animations to pause.
+ */
+val LocalIsBackgroundOccluded = staticCompositionLocalOf { false }
 
 @Composable
 fun rememberSystemMotionSettings(): MotionSettings {
@@ -127,17 +142,145 @@ fun Modifier.sonnetPressScale(
     interactionSource: MutableInteractionSource,
     scaleDown: Float = 0.97f,
     enabled: Boolean = true
-): Modifier = composed {
-    val reducedMotion = LocalMotionSettings.current.reducedMotion
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (!reducedMotion && enabled && isPressed) scaleDown else 1f,
-        animationSpec = if (reducedMotion) SonnetMotion.reducedFadeTween() else SonnetMotion.pressSpring(),
-        label = "sonnet_press_scale"
+): Modifier = this then PressScaleElement(
+    interactionSource = interactionSource,
+    scaleDown = scaleDown,
+    enabled = enabled
+)
+
+private data class PressScaleElement(
+    val interactionSource: MutableInteractionSource,
+    val scaleDown: Float,
+    val enabled: Boolean
+) : ModifierNodeElement<PressScaleNode>() {
+    override fun create(): PressScaleNode = PressScaleNode(
+        interactionSource = interactionSource,
+        scaleDown = scaleDown,
+        enabled = enabled
     )
-    this.graphicsLayer {
-        scaleX = scale
-        scaleY = scale
+
+    override fun update(node: PressScaleNode) {
+        node.updateParams(interactionSource, scaleDown, enabled)
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "sonnetPressScale"
+        properties["scaleDown"] = scaleDown
+        properties["enabled"] = enabled
+    }
+}
+
+private class PressScaleNode(
+    var interactionSource: MutableInteractionSource,
+    var scaleDown: Float,
+    var enabled: Boolean
+) : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
+
+    private var scaleAnim: Animatable<Float, AnimationVector1D>? = null
+    private var isPressed = false
+    private var collectJob: Job? = null
+    private var animJob: Job? = null
+
+    override fun onAttach() {
+        startCollecting()
+    }
+
+    override fun onDetach() {
+        collectJob?.cancel()
+        collectJob = null
+        animJob?.cancel()
+        animJob = null
+        scaleAnim = null
+        isPressed = false
+    }
+
+    fun updateParams(
+        newSource: MutableInteractionSource,
+        newScaleDown: Float,
+        newEnabled: Boolean
+    ) {
+        val sourceChanged = interactionSource !== newSource
+        val enabledChanged = enabled != newEnabled
+        val scaleChanged = scaleDown != newScaleDown
+        interactionSource = newSource
+        scaleDown = newScaleDown
+        enabled = newEnabled
+
+        if (!isAttached) return
+        if (sourceChanged) {
+            isPressed = false
+            startCollecting()
+            if (scaleAnim != null) animateToTarget()
+        } else if (enabledChanged || (scaleChanged && isPressed)) {
+            if (!enabled) isPressed = false
+            if (isPressed || scaleAnim != null) animateToTarget()
+        }
+    }
+
+    private fun startCollecting() {
+        collectJob?.cancel()
+        collectJob = coroutineScope.launch {
+            var activePressCount = 0
+            interactionSource.interactions.collect { interaction ->
+                when (interaction) {
+                    is PressInteraction.Press -> {
+                        activePressCount++
+                        if (!isPressed) {
+                            isPressed = true
+                            animateToTarget()
+                        }
+                    }
+                    is PressInteraction.Release, is PressInteraction.Cancel -> {
+                        activePressCount = (activePressCount - 1).coerceAtLeast(0)
+                        if (activePressCount == 0 && isPressed) {
+                            isPressed = false
+                            animateToTarget()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun animateToTarget() {
+        val reducedMotion = currentValueOf(LocalMotionSettings).reducedMotion
+        val target = if (!reducedMotion && enabled && isPressed) scaleDown else 1f
+        if (target == 1f && scaleAnim == null) return
+
+        animJob?.cancel()
+        if (reducedMotion) {
+            scaleAnim = null
+            invalidateDraw()
+            return
+        }
+
+        val anim = scaleAnim ?: Animatable(1f).also {
+            scaleAnim = it
+            invalidateDraw()
+        }
+        animJob = coroutineScope.launch {
+            anim.animateTo(targetValue = target, animationSpec = SonnetMotion.pressSpring())
+            if (target == 1f && !isPressed) {
+                scaleAnim = null
+                invalidateDraw()
+            }
+        }
+    }
+
+    override fun ContentDrawScope.draw() {
+        val anim = scaleAnim
+        if (anim == null) {
+            drawContent()
+            return
+        }
+        val s = anim.value
+        if (s != 1f) {
+            scale(scaleX = s, scaleY = s) {
+                this@draw.drawContent()
+            }
+        } else {
+            drawContent()
+        }
     }
 }
 
@@ -145,6 +288,7 @@ fun Modifier.sonnetPressScale(
  * Unified clickable modifier providing Material ripple, crisp spring press compression,
  * and zero-permission tactile haptic feedback.
  */
+@Composable
 fun Modifier.sonnetClickable(
     scaleDown: Float = 0.97f,
     hapticType: SonnetHapticType = SonnetHapticType.TAP,
@@ -152,11 +296,11 @@ fun Modifier.sonnetClickable(
     role: Role? = null,
     boundedRipple: Boolean = true,
     onClick: () -> Unit
-): Modifier = composed {
+): Modifier {
     val interactionSource = remember { MutableInteractionSource() }
     val haptics = LocalSonnetHaptics.current
 
-    this
+    return this
         .sonnetPressScale(
             interactionSource = interactionSource,
             scaleDown = scaleDown,
@@ -180,17 +324,19 @@ fun Modifier.sonnetClickable(
  * Capped first-paint staggered reveal for shelves, grids, and initial rows.
  * Only animates items within [0..maxAnimatedIndex] once per screen instance so scrolling remains instant.
  */
+@Composable
 fun Modifier.staggeredEntrance(
     index: Int,
     maxAnimatedIndex: Int = 5,
     stepDelayMs: Int = 35,
     initialOffsetDp: Dp = 12.dp
-): Modifier = composed {
+): Modifier {
+    if (index > maxAnimatedIndex) return this
     val reducedMotion = LocalMotionSettings.current.reducedMotion
-    var hasRevealed by rememberSaveable { mutableStateOf(false) }
+    var hasRevealed by remember { mutableStateOf(false) }
 
-    if (reducedMotion || index > maxAnimatedIndex || hasRevealed) {
-        return@composed this
+    if (reducedMotion || hasRevealed) {
+        return this
     }
 
     val density = LocalDensity.current
@@ -201,16 +347,18 @@ fun Modifier.staggeredEntrance(
     LaunchedEffect(Unit) {
         val delayMs = (index.coerceAtLeast(0) * stepDelayMs).coerceAtMost(200)
         if (delayMs > 0) delay(delayMs.toLong())
-        launch {
-            alphaAnim.animateTo(1f, animationSpec = SonnetMotion.stateTween())
-        }
-        launch {
-            offsetAnim.animateTo(0f, animationSpec = SonnetMotion.flexSpring())
+        coroutineScope {
+            launch {
+                alphaAnim.animateTo(1f, animationSpec = SonnetMotion.stateTween())
+            }
+            launch {
+                offsetAnim.animateTo(0f, animationSpec = SonnetMotion.flexSpring())
+            }
         }
         hasRevealed = true
     }
 
-    this.graphicsLayer {
+    return this.graphicsLayer {
         alpha = alphaAnim.value
         translationY = offsetAnim.value
     }
@@ -219,6 +367,7 @@ fun Modifier.staggeredEntrance(
 /**
  * Animated focus ring for Search and Library glass input pills (1dp separator -> 2dp TintBlue).
  */
+@Composable
 fun Modifier.animatedFocusBorder(
     isFocused: Boolean,
     unfocusedColor: Color = GlassBorder,
@@ -226,7 +375,7 @@ fun Modifier.animatedFocusBorder(
     unfocusedWidth: Dp = 1.dp,
     focusedWidth: Dp = 2.dp,
     shape: Shape = PillShape
-): Modifier = composed {
+): Modifier {
     val reducedMotion = LocalMotionSettings.current.reducedMotion
     val colorSpec = if (reducedMotion) SonnetMotion.reducedFadeTween<Color>() else SonnetMotion.stateTween()
     val dpSpec = if (reducedMotion) SonnetMotion.reducedFadeTween<Dp>() else SonnetMotion.stateTween()
@@ -242,7 +391,7 @@ fun Modifier.animatedFocusBorder(
         label = "focus_ring_width"
     )
 
-    this.border(width = borderWidth, color = borderColor, shape = shape)
+    return this.border(width = borderWidth, color = borderColor, shape = shape)
 }
 
 /**

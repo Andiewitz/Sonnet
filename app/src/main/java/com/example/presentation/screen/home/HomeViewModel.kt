@@ -48,16 +48,16 @@ class HomeViewModel(
     }
 
     val playlists: StateFlow<List<Playlist>> = getPlaylistsUseCase()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(1000), emptyList())
 
     val recommendedTracks: StateFlow<List<Track>> = getLeastPlayedTracksUseCase()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(1000), emptyList())
 
     val recentTracks: StateFlow<List<Track>> = getRecentTracksUseCase()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(1000), emptyList())
         
     val mostPlayedTracks: StateFlow<List<Track>> = getMostPlayedTracksUseCase()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(1000), emptyList())
 
     val currentTrack = audioPlayer.currentTrack
     val isPlaying = audioPlayer.isPlaying

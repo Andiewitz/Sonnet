@@ -34,7 +34,7 @@ class AppContainer(private val context: Context) {
     val playHistoryDao = database.playHistoryDao()
     val trackNoteDao = database.trackNoteDao()
 
-    val sonnetAiService = SonnetAiService()
+    val sonnetAiService: SonnetAiService by lazy { SonnetAiService() }
 
     val mediaStoreScanner = MediaStoreScanner(context)
 

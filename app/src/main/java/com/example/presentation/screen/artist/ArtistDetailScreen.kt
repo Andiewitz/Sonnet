@@ -314,7 +314,11 @@ fun ArtistDetailScreen(
                             contentPadding = PaddingValues(start = 16.dp, end = 24.dp),
                             horizontalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
-                            itemsIndexed(albums, key = { _, album -> album.title }) { index, album ->
+                            itemsIndexed(
+                                albums,
+                                key = { _, album -> album.title },
+                                contentType = { _, _ -> "artist_album_card" }
+                            ) { index, album ->
                                 ArtistAlbumCard(
                                     album = album,
                                     modifier = Modifier.staggeredEntrance(index),
@@ -354,11 +358,13 @@ fun ArtistDetailScreen(
                         }
                     }
                 } else {
-                    itemsIndexed(tracks, key = { _, track -> track.id }) { index, track ->
+                    itemsIndexed(
+                        tracks,
+                        key = { _, track -> track.id },
+                        contentType = { _, _ -> "track_row" }
+                    ) { index, track ->
                         Column(
-                            modifier = Modifier
-                                .animateItem()
-                                .staggeredEntrance(index)
+                            modifier = Modifier.staggeredEntrance(index)
                         ) {
                             TrackItem(
                                 track = track,

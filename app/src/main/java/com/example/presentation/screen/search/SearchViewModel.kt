@@ -32,10 +32,10 @@ class SearchViewModel(
     }
 
     val allTracks: StateFlow<List<Track>> = getAllTracksUseCase()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(1000), emptyList())
 
     val mostPlayedTracks: StateFlow<List<Track>> = getMostPlayedTracksUseCase()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(1000), emptyList())
 
     val allAlbums: StateFlow<List<Album>> = allTracks.map { tracks ->
         tracks.groupBy { it.album }
@@ -50,7 +50,7 @@ class SearchViewModel(
             }
             .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
     }.flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(1000), emptyList())
 
     val topAlbums: StateFlow<List<Album>> = combine(allAlbums, mostPlayedTracks) { albums, playedTracks ->
         if (playedTracks.isNotEmpty()) {
@@ -75,7 +75,7 @@ class SearchViewModel(
             albums.sortedByDescending { it.trackCount }.take(6)
         }
     }.flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(1000), emptyList())
 
     val searchResults: StateFlow<Triple<List<Track>, List<Album>, List<Artist>>> =
         combine(debouncedQuery, allTracks, allAlbums) { query, tracks, albums ->
@@ -120,7 +120,7 @@ class SearchViewModel(
         }.flowOn(Dispatchers.Default)
             .stateIn(
                 viewModelScope,
-                SharingStarted.WhileSubscribed(5000),
+                SharingStarted.WhileSubscribed(1000),
                 Triple(emptyList(), emptyList(), emptyList())
             )
 

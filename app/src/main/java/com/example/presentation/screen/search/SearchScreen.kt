@@ -311,7 +311,8 @@ fun SearchScreen(
                                         ) {
                                             itemsIndexed(
                                                 matchedArtists,
-                                                key = { _, it -> "matched_artist_${it.name}_${it.tracks.firstOrNull()?.id}" }
+                                                key = { _, it -> "matched_artist_${it.name}_${it.tracks.firstOrNull()?.id}" },
+                                                contentType = { _, _ -> "matched_artist" }
                                             ) { index, artist ->
                                                 Column(
                                                     modifier = Modifier
@@ -372,7 +373,8 @@ fun SearchScreen(
                                         ) {
                                             itemsIndexed(
                                                 matchedAlbums,
-                                                key = { _, it -> "matched_album_${it.title}_${it.tracks.firstOrNull()?.id}" }
+                                                key = { _, it -> "matched_album_${it.title}_${it.tracks.firstOrNull()?.id}" },
+                                                contentType = { _, _ -> "matched_album" }
                                             ) { index, album ->
                                                 Column(
                                                     modifier = Modifier
@@ -421,11 +423,13 @@ fun SearchScreen(
                                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                                         )
                                     }
-                                    itemsIndexed(filteredTracks, key = { _, track -> track.id }) { index, track ->
+                                    itemsIndexed(
+                                        filteredTracks,
+                                        key = { _, track -> track.id },
+                                        contentType = { _, _ -> "track_row" }
+                                    ) { index, track ->
                                         Column(
-                                            modifier = Modifier
-                                                .animateItem()
-                                                .staggeredEntrance(index)
+                                            modifier = Modifier.staggeredEntrance(index)
                                         ) {
                                             TrackItem(
                                                 track = track,
@@ -491,7 +495,8 @@ fun SearchScreen(
                                         ) {
                                             itemsIndexed(
                                                 topAlbums,
-                                                key = { _, it -> "top_${it.title}_${it.tracks.firstOrNull()?.id}" }
+                                                key = { _, it -> "top_${it.title}_${it.tracks.firstOrNull()?.id}" },
+                                                contentType = { _, _ -> "top_album" }
                                             ) { index, album ->
                                                 TopAlbumItem(
                                                     album = album,
@@ -539,7 +544,8 @@ fun SearchScreen(
                             } else {
                                 itemsIndexed(
                                     allAlbums,
-                                    key = { _, album -> "all_${album.title}_${album.tracks.firstOrNull()?.id}" }
+                                    key = { _, album -> "all_${album.title}_${album.tracks.firstOrNull()?.id}" },
+                                    contentType = { _, _ -> "album_row" }
                                 ) { index, album ->
                                     Column(modifier = Modifier.staggeredEntrance(index)) {
                                         AlbumRowItem(

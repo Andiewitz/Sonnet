@@ -125,7 +125,8 @@ fun HomeScreen(navController: NavController) {
         containerColor = BgPrimary,
         contentWindowInsets = WindowInsets(0.dp)
     ) { padding ->
-        ProvideShimmer {
+        val hasSkeletons = playlists.isEmpty() || recentTracks.isEmpty() || mostPlayedTracks.isEmpty()
+        ProvideShimmer(enabled = hasSkeletons) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -133,6 +134,9 @@ fun HomeScreen(navController: NavController) {
                     .statusBarsPadding(),
                 contentAlignment = Alignment.TopCenter
             ) {
+                val recentChunks = remember(recentTracks) { recentTracks.take(6).chunked(2) }
+                val topPicks = remember(mostPlayedTracks) { mostPlayedTracks.take(10) }
+
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
@@ -313,10 +317,10 @@ fun HomeScreen(navController: NavController) {
                             }
                         }
                     } else {
-                        val recentChunks = recentTracks.take(6).chunked(2)
                         itemsIndexed(
                             recentChunks,
-                            key = { _, chunk -> "rec_${chunk.first().id}_${chunk.last().id}" }
+                            key = { _, chunk -> "rec_${chunk.first().id}_${chunk.last().id}" },
+                            contentType = { _, _ -> "recent_chunk" }
                         ) { rowIndex, chunk ->
                             Row(
                                 modifier = Modifier
@@ -357,8 +361,11 @@ fun HomeScreen(navController: NavController) {
                             TrackItemSkeleton()
                         }
                     } else {
-                        val topPicks = mostPlayedTracks.take(10)
-                        itemsIndexed(topPicks, key = { _, track -> track.id }) { index, track ->
+                        itemsIndexed(
+                            topPicks,
+                            key = { _, track -> track.id },
+                            contentType = { _, _ -> "track_row" }
+                        ) { index, track ->
                             Column(
                                 modifier = Modifier
                                     .animateItem()

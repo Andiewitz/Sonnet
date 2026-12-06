@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -114,7 +115,8 @@ fun MiniPlayer(
                         uri = uri,
                         modifier = Modifier
                             .size(44.dp)
-                            .clip(RoundedCornerShape(Radius2))
+                            .clip(RoundedCornerShape(Radius2)),
+                        maxSizePx = 192
                     )
                 }
 
@@ -229,6 +231,7 @@ private fun MiniPlayerStateFlowProgressBar(
         modifier = modifier
             .fillMaxWidth()
             .height(2.dp)
+            .graphicsLayer {}
     ) {
         val radius = CornerRadius(size.height / 2f, size.height / 2f)
         drawRoundRect(color = trackColor, cornerRadius = radius)

@@ -25,6 +25,7 @@ import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.MoreExecutors
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import com.example.MainActivity
 import com.example.R
@@ -37,6 +38,7 @@ import com.google.common.util.concurrent.ListenableFuture
 class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var observedPlayer: Player? = null
+    private var bitmapExecutor: ExecutorService? = null
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
     private val modeListener = object : Player.Listener {
@@ -84,9 +86,11 @@ class PlaybackService : MediaSessionService() {
             putBoolean(MediaConstants.EXTRAS_KEY_SLOT_RESERVATION_SEEK_TO_NEXT, true)
         }
 
+        val executor = Executors.newSingleThreadExecutor()
+        bitmapExecutor = executor
         val bitmapLoader = CacheBitmapLoader(
             DataSourceBitmapLoader(
-                MoreExecutors.listeningDecorator(Executors.newSingleThreadExecutor()),
+                MoreExecutors.listeningDecorator(executor),
                 DefaultDataSource.Factory(this),
                 /* options = */ null,
                 /* maximumOutputDimension = */ 512
@@ -137,7 +141,8 @@ class PlaybackService : MediaSessionService() {
                     appContainer.audioPlayer.setRepeatMode(mode)
                     mediaSession?.let { updateCustomLayout(it) }
                 }
-            }
+            },
+            isSuppressingVolumeEvents = { appContainer.audioPlayer.fadeController.isTransitioning.value }
         )
     }
 
@@ -235,6 +240,8 @@ class PlaybackService : MediaSessionService() {
             session.release()
             mediaSession = null
         }
+        bitmapExecutor?.shutdownNow()
+        bitmapExecutor = null
         super.onDestroy()
     }
 

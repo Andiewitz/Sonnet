@@ -58,10 +58,10 @@ class LibraryViewModel(
 ) : ViewModel() {
 
     val tracks: StateFlow<List<Track>> = getAllTracksUseCase()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(1000), emptyList())
 
     val userPlaylists: StateFlow<List<Playlist>> = getPlaylistsUseCase()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(1000), emptyList())
 
     val allPlaylists: StateFlow<List<Playlist>> = combine(tracks, userPlaylists) { trackList, playlistList ->
         listOf(
@@ -73,7 +73,7 @@ class LibraryViewModel(
             )
         ) + playlistList
     }.flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(1000), emptyList())
 
     val allAlbums: StateFlow<List<Album>> = tracks.map { trackList ->
         trackList.groupBy { it.album }
@@ -88,7 +88,7 @@ class LibraryViewModel(
             }
             .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
     }.flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(1000), emptyList())
 
     val allArtists: StateFlow<List<Artist>> = tracks.map { trackList ->
         trackList.groupBy { it.artist }
@@ -111,7 +111,7 @@ class LibraryViewModel(
             }
             .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
     }.flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(1000), emptyList())
 
     /**
      * Interleaves newest user playlists (Room ID desc) and recently added albums
@@ -142,7 +142,7 @@ class LibraryViewModel(
             }
             merged.take(16)
         }.flowOn(Dispatchers.Default)
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(1000), emptyList())
 
     val currentTrack = audioPlayer.currentTrack
     val isPlaying = audioPlayer.isPlaying

@@ -104,9 +104,7 @@ fun NowPlayingScreen(
     }
 
     val duration = track?.durationMs ?: 1L
-    val artworkTint by rememberArtworkTint(track?.albumArtUri, animationDurationMs = 600)
-    val topBackdropColor = lerp(artworkTint, Color.White, 0.06f)
-    val bottomBackdropColor = lerp(artworkTint, BgPrimary, 0.42f)
+    val artworkTintState = rememberArtworkTint(track?.albumArtUri, animationDurationMs = 600)
 
     val toggleFavorite: () -> Unit = {
         track?.id?.let { id ->
@@ -116,19 +114,35 @@ fun NowPlayingScreen(
         }
     }
 
+    val backdropCache = remember {
+        object {
+            var tint: Color = Color.Unspecified
+            var brush: Brush? = null
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .clip(RoundedCornerShape(topStart = Radius5, topEnd = Radius5))
             .background(BgPrimary)
             .drawBehind {
-                drawRect(
-                    brush = Brush.verticalGradient(
+                val tint = artworkTintState.value
+                val brush = if (backdropCache.tint == tint && backdropCache.brush != null) {
+                    backdropCache.brush!!
+                } else {
+                    val topBackdropColor = lerp(tint, Color.White, 0.06f)
+                    val bottomBackdropColor = lerp(tint, BgPrimary, 0.42f)
+                    Brush.verticalGradient(
                         0.0f to topBackdropColor,
-                        0.55f to artworkTint,
+                        0.55f to tint,
                         1.0f to bottomBackdropColor
-                    )
-                )
+                    ).also {
+                        backdropCache.tint = tint
+                        backdropCache.brush = it
+                    }
+                }
+                drawRect(brush = brush)
             },
         contentAlignment = Alignment.TopCenter
     ) {
@@ -217,7 +231,7 @@ fun NowPlayingScreen(
                             spectrumFlow = appContainer.audioPlayer.spectrumFlow,
                             isPlaying = isPlaying,
                             isLiked = isLiked,
-                            artworkTint = artworkTint,
+                            artworkTintState = artworkTintState,
                             onToggleLike = toggleFavorite,
                             onMoreClick = { showTrackActions = true },
                             onVerticalDrag = onVerticalDrag,
@@ -231,7 +245,7 @@ fun NowPlayingScreen(
                             isPlaying = isPlaying,
                             isLiked = isLiked,
                             skipDirection = skipDirection,
-                            artworkTint = artworkTint,
+                            artworkTintState = artworkTintState,
                             onToggleLike = toggleFavorite,
                             onMoreClick = { showTrackActions = true },
                             onVerticalDrag = onVerticalDrag,

@@ -186,4 +186,94 @@ class PerformanceOptimizationsTest {
         repo.scanDeviceForTracks()
         assertEquals(4, scanCalls)
     }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    @Test
+    fun spectrumPassThroughIsolatesOutputBufferFromInputMutation() {
+        val processor = SpectrumAudioProcessor()
+        try {
+            val format = androidx.media3.common.audio.AudioProcessor.AudioFormat(
+                44_100,
+                2,
+                androidx.media3.common.C.ENCODING_PCM_16BIT
+            )
+            assertEquals(format, processor.configure(format))
+            processor.flush()
+            assertTrue(processor.isActive())
+
+            val source = java.nio.ByteBuffer.allocateDirect(16).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            for (i in 0 until 8) source.putShort((i * 1234 - 4000).toShort())
+            source.flip()
+
+            processor.queueInput(source)
+            assertEquals(0, source.remaining())
+
+            // Simulate MediaCodec immediately recycling and overwriting the consumed input buffer
+            source.clear()
+            for (i in 0 until 8) source.putShort(0x7FFF.toShort())
+
+            val out = processor.getOutput().order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            assertEquals(16, out.remaining())
+            for (i in 0 until 8) {
+                assertEquals((i * 1234 - 4000).toShort(), out.short)
+            }
+            assertEquals(0, processor.getOutput().remaining())
+        } finally {
+            processor.release()
+        }
+    }
+
+    @Test
+    fun audioOffloadPreferencesToggleBetweenEnabledAndDisabled() {
+        val enabledPrefs = com.example.player.AudioPlayer.buildAudioOffloadPreferences(enableOffload = true)
+        assertEquals(
+            androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED,
+            enabledPrefs.audioOffloadMode
+        )
+
+        val disabledPrefs = com.example.player.AudioPlayer.buildAudioOffloadPreferences(enableOffload = false)
+        assertEquals(
+            androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED,
+            disabledPrefs.audioOffloadMode
+        )
+    }
+
+    @Test
+    fun alwaysNavigablePlayerSuppressesVolumeEventsWhileFading() {
+        var suppressing = true
+        val capturedListener = io.mockk.slot<androidx.media3.common.Player.Listener>()
+        val rawPlayer = io.mockk.mockk<androidx.media3.common.Player>(relaxed = true)
+        io.mockk.every { rawPlayer.addListener(capture(capturedListener)) } returns Unit
+
+        val navigable = com.example.player.AlwaysNavigablePlayer(
+            player = rawPlayer,
+            isSuppressingVolumeEvents = { suppressing }
+        )
+
+        var volumeCallbacks = 0
+        navigable.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onVolumeChanged(volume: Float) {
+                volumeCallbacks++
+            }
+        })
+
+        capturedListener.captured.onVolumeChanged(0.25f)
+        capturedListener.captured.onVolumeChanged(0.50f)
+        assertEquals(0, volumeCallbacks)
+
+        suppressing = false
+        capturedListener.captured.onVolumeChanged(1.0f)
+        assertEquals(1, volumeCallbacks)
+    }
+
+    @Test
+    fun formatTrackDurationFormatsEdgeCases() {
+        assertEquals("0:00", com.example.presentation.component.formatTrackDuration(-500L))
+        assertEquals("0:00", com.example.presentation.component.formatTrackDuration(0L))
+        assertEquals("0:05", com.example.presentation.component.formatTrackDuration(5_000L))
+        assertEquals("0:09", com.example.presentation.component.formatTrackDuration(9_999L))
+        assertEquals("1:00", com.example.presentation.component.formatTrackDuration(60_000L))
+        assertEquals("3:42", com.example.presentation.component.formatTrackDuration(222_000L))
+        assertEquals("62:07", com.example.presentation.component.formatTrackDuration(3_727_000L))
+    }
 }

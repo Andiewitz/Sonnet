@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,7 +28,7 @@ fun PlaylistArtwork(
     modifier: Modifier = Modifier,
     isAllSongs: Boolean = false
 ) {
-    val validUris = artworkUris.filter { !it.isNullOrBlank() }
+    val validUris = remember(artworkUris) { artworkUris.filter { !it.isNullOrBlank() } }
 
     Box(
         modifier = modifier
@@ -49,16 +50,16 @@ fun PlaylistArtwork(
                         .weight(1f)
                         .fillMaxWidth()
                 ) {
-                    AlbumArt(uri = validUris[0], modifier = Modifier.weight(1f).fillMaxHeight())
-                    AlbumArt(uri = validUris[1], modifier = Modifier.weight(1f).fillMaxHeight())
+                    AlbumArt(uri = validUris[0], maxSizePx = 192, modifier = Modifier.weight(1f).fillMaxHeight())
+                    AlbumArt(uri = validUris[1], maxSizePx = 192, modifier = Modifier.weight(1f).fillMaxHeight())
                 }
                 Row(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
                 ) {
-                    AlbumArt(uri = validUris[2], modifier = Modifier.weight(1f).fillMaxHeight())
-                    AlbumArt(uri = validUris[3], modifier = Modifier.weight(1f).fillMaxHeight())
+                    AlbumArt(uri = validUris[2], maxSizePx = 192, modifier = Modifier.weight(1f).fillMaxHeight())
+                    AlbumArt(uri = validUris[3], maxSizePx = 192, modifier = Modifier.weight(1f).fillMaxHeight())
                 }
             }
         } else if (validUris.isNotEmpty()) {
