@@ -6,8 +6,13 @@ import kotlinx.coroutines.flow.Flow
 
 interface PlaylistRepository {
     fun getAllPlaylists(): Flow<List<Playlist>>
+    fun getPlaylistById(playlistId: Long): Flow<Playlist?>
     fun getTracksForPlaylist(playlistId: Long): Flow<List<Track>>
-    suspend fun createPlaylist(name: String): Long
+    suspend fun createPlaylist(
+        name: String,
+        description: String = "",
+        customCoverUri: String? = null
+    ): Long
     suspend fun addTrackToPlaylist(playlistId: Long, trackId: Long)
     suspend fun removeTrackFromPlaylist(playlistId: Long, trackId: Long)
 }

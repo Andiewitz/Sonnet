@@ -76,6 +76,7 @@ import com.example.domain.model.Track
 import com.example.presentation.component.AddToPlaylistDialog
 import com.example.presentation.component.AlbumArt
 import com.example.presentation.component.PlaylistArtwork
+import com.example.presentation.component.PlaylistCoverPresets
 import com.example.presentation.component.SonnetBottomSheet
 import com.example.presentation.component.SonnetSheetHeader
 import com.example.presentation.component.TrackActionSheet
@@ -132,16 +133,29 @@ fun PlaylistDetailScreen(
     var trackToAdd by remember { mutableStateOf<Track?>(null) }
     var showAddSongsSheet by rememberSaveable { mutableStateOf(false) }
 
-    val artworkUris = remember(tracks) {
-        tracks.mapNotNull { it.albumArtUri }.take(4)
+    val playlistMeta by remember(playlistId) {
+        appContainer.playlistRepository.getPlaylistById(playlistId)
+    }.collectAsStateWithLifecycle(initialValue = null)
+
+    val customCoverUri = playlistMeta?.customCoverUri?.takeIf { it.isNotBlank() }
+    val presetCover = remember(customCoverUri) { PlaylistCoverPresets.fromUri(customCoverUri) }
+    val playlistDescription = playlistMeta?.description?.takeIf { it.isNotBlank() }
+
+    val artworkUris = remember(tracks, customCoverUri) {
+        if (customCoverUri != null) {
+            listOf(customCoverUri)
+        } else {
+            tracks.mapNotNull { it.albumArtUri }.take(4)
+        }
     }
-    val primaryArtworkUri = remember(artworkUris) {
-        artworkUris.firstOrNull()
+    val primaryArtworkUri = remember(artworkUris, presetCover) {
+        if (presetCover != null) null else artworkUris.firstOrNull()
     }
     val totalDurationMs = remember(tracks) {
         tracks.sumOf { it.durationMs.coerceAtLeast(0L) }
     }
-    val artworkTint by rememberArtworkTint(primaryArtworkUri)
+    val sampledTint by rememberArtworkTint(primaryArtworkUri)
+    val artworkTint = presetCover?.ambientGlow?.copy(alpha = 0.28f) ?: sampledTint
     val haptics = LocalSonnetHaptics.current
 
     Scaffold(
@@ -234,13 +248,26 @@ fun PlaylistDetailScreen(
                         Spacer(modifier = Modifier.height(20.dp))
 
                         Text(
-                            text = playlistName,
+                            text = playlistMeta?.name?.takeIf { it.isNotBlank() } ?: playlistName,
                             style = MaterialTheme.typography.displaySmall,
                             color = TextPrimary,
                             textAlign = TextAlign.Center,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
+
+                        if (playlistDescription != null) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = playlistDescription,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextSecondary,
+                                textAlign = TextAlign.Center,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 12.dp)
+                            )
+                        }
 
                         Spacer(modifier = Modifier.height(6.dp))
 

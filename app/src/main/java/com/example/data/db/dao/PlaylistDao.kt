@@ -20,6 +20,9 @@ interface PlaylistDao {
     @Query("SELECT * FROM playlists")
     fun getPlaylistsWithTracks(): Flow<List<PlaylistWithTracks>>
 
+    @Query("SELECT * FROM playlists WHERE id = :playlistId LIMIT 1")
+    fun getPlaylistById(playlistId: Long): Flow<PlaylistEntity?>
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertPlaylist(playlist: PlaylistEntity): Long
 

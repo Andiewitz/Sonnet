@@ -6,13 +6,28 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Icon
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.View
+import android.widget.RemoteViews
 import androidx.annotation.OptIn
+import androidx.core.graphics.ColorUtils
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DataSourceBitmapLoader
@@ -20,10 +35,12 @@ import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaConstants
+import androidx.media3.session.MediaNotification
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
+import androidx.palette.graphics.Palette
 import com.google.common.util.concurrent.MoreExecutors
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -84,7 +101,12 @@ class PlaybackService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        setMediaNotificationProvider(SonnetMediaNotificationProvider(this))
+        setMediaNotificationProvider(
+            ProminentArtworkNotificationProvider(
+                serviceContext = this,
+                delegate = SonnetMediaNotificationProvider(this)
+            )
+        )
 
         val sessionExtras = Bundle().apply {
             putBoolean(MediaConstants.EXTRAS_KEY_SLOT_RESERVATION_SEEK_TO_PREV, true)
@@ -93,14 +115,14 @@ class PlaybackService : MediaSessionService() {
 
         val executor = Executors.newSingleThreadExecutor()
         bitmapExecutor = executor
-        val bitmapLoader = CacheBitmapLoader(
-            DataSourceBitmapLoader(
-                MoreExecutors.listeningDecorator(executor),
-                DefaultDataSource.Factory(this),
-                /* options = */ null,
-                /* maximumOutputDimension = */ 512
-            )
+        val listeningExecutor = MoreExecutors.listeningDecorator(executor)
+        val rawLoader = DataSourceBitmapLoader(
+            listeningExecutor,
+            DefaultDataSource.Factory(this),
+            /* options = */ null,
+            /* maximumOutputDimension = */ 512
         )
+        val bitmapLoader = CacheBitmapLoader(SquareCropBitmapLoader(rawLoader, listeningExecutor))
 
         val session = MediaSession.Builder(this, navigablePlayer)
             .setSessionActivity(pendingIntent)
@@ -257,6 +279,199 @@ class PlaybackService : MediaSessionService() {
      * "Artist · Album" when album metadata is available.
      */
     @OptIn(UnstableApi::class)
+    private class ProminentArtworkNotificationProvider(
+        private val serviceContext: Context,
+        private val delegate: SonnetMediaNotificationProvider
+    ) : MediaNotification.Provider {
+
+        override fun createNotification(
+            mediaSession: MediaSession,
+            customLayout: ImmutableList<CommandButton>,
+            actionFactory: MediaNotification.ActionFactory,
+            onNotificationChangedCallback: MediaNotification.Provider.Callback
+        ): MediaNotification {
+            val wrappedCallback = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                MediaNotification.Provider.Callback { updated ->
+                    onNotificationChangedCallback.onNotificationChanged(
+                        applyProminentArtworkLayout(mediaSession, updated)
+                    )
+                }
+            } else {
+                onNotificationChangedCallback
+            }
+
+            val base = delegate.createNotification(
+                mediaSession,
+                customLayout,
+                actionFactory,
+                wrappedCallback
+            )
+
+            return if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                applyProminentArtworkLayout(mediaSession, base)
+            } else {
+                base
+            }
+        }
+
+        override fun handleCustomCommand(
+            session: MediaSession,
+            action: String,
+            extras: Bundle
+        ): Boolean = delegate.handleCustomCommand(session, action, extras)
+
+        private fun applyProminentArtworkLayout(
+            mediaSession: MediaSession,
+            base: MediaNotification
+        ): MediaNotification {
+            return try {
+                val srcNotification = base.notification
+                val metadata = mediaSession.player.mediaMetadata
+                val title = metadata.title?.toString()?.takeIf { it.isNotBlank() }
+                    ?: serviceContext.getString(R.string.app_name)
+                val subtitle = delegate.resolveSubtitle(metadata)?.toString().orEmpty()
+
+                val rawBitmap = extractLargeIconBitmap(srcNotification)
+                val roundedArt = rawBitmap?.let { createRoundedSquareBitmap(it, targetSizePx = 288, cornerFraction = 0.14f) }
+                val darkBgColor = extractDarkNotificationTint(rawBitmap)
+
+                val compactViews = RemoteViews(serviceContext.packageName, R.layout.notification_playback_compact)
+                val expandedViews = RemoteViews(serviceContext.packageName, R.layout.notification_playback_expanded)
+
+                bindArtworkAndText(compactViews, roundedArt, title, subtitle)
+                bindArtworkAndText(expandedViews, roundedArt, title, subtitle)
+
+                val actions = srcNotification.actions ?: emptyArray()
+                val shuffleLabel = setOf(
+                    serviceContext.getString(R.string.notification_shuffle_on),
+                    serviceContext.getString(R.string.notification_shuffle_off)
+                )
+                val repeatLabel = setOf(
+                    serviceContext.getString(R.string.notification_repeat_all),
+                    serviceContext.getString(R.string.notification_repeat_one)
+                )
+                val prevLabel = serviceContext.getString(R.string.notification_previous)
+                val nextLabel = serviceContext.getString(R.string.notification_next)
+                val playPauseLabels = setOf(
+                    serviceContext.getString(R.string.notification_play),
+                    serviceContext.getString(R.string.notification_pause)
+                )
+
+                val shuffleAction = actions.firstOrNull { it.title?.toString() in shuffleLabel }
+                val prevAction = actions.firstOrNull { it.title?.toString() == prevLabel }
+                val playPauseAction = actions.firstOrNull { it.title?.toString() in playPauseLabels }
+                val nextAction = actions.firstOrNull { it.title?.toString() == nextLabel }
+                val repeatAction = actions.firstOrNull { it.title?.toString() in repeatLabel }
+
+                bindActionButton(compactViews, R.id.notification_btn_prev, prevAction)
+                bindActionButton(compactViews, R.id.notification_btn_play_pause, playPauseAction)
+                bindActionButton(compactViews, R.id.notification_btn_next, nextAction)
+
+                bindActionButton(expandedViews, R.id.notification_btn_shuffle, shuffleAction)
+                bindActionButton(expandedViews, R.id.notification_btn_prev, prevAction)
+                bindActionButton(expandedViews, R.id.notification_btn_play_pause, playPauseAction)
+                bindActionButton(expandedViews, R.id.notification_btn_next, nextAction)
+                bindActionButton(expandedViews, R.id.notification_btn_repeat, repeatAction)
+
+                val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    val channelId = srcNotification.channelId?.takeIf { it.isNotBlank() }
+                        ?: NOTIFICATION_CHANNEL_ID
+                    Notification.Builder(serviceContext, channelId).setColorized(true)
+                } else {
+                    @Suppress("DEPRECATION")
+                    Notification.Builder(serviceContext)
+                }
+
+                // Use a fresh builder + DecoratedCustomViewStyle (no MediaSession token or
+                // Notification.Actions) so Android 12 / FuntouchOS SystemUI never injects a
+                // duplicate bottom transport bar beneath our custom RemoteViews row.
+                // Bluetooth/headset/lockscreen controls remain active via MediaSessionService.
+                builder
+                    .setSmallIcon(R.drawable.ic_notification_small)
+                    .setContentTitle(title)
+                    .setContentText(subtitle)
+                    .setContentIntent(srcNotification.contentIntent)
+                    .setDeleteIntent(srcNotification.deleteIntent)
+                    .setOngoing((srcNotification.flags and Notification.FLAG_ONGOING_EVENT) != 0)
+                    .setOnlyAlertOnce(true)
+                    .setShowWhen(false)
+                    .setVisibility(Notification.VISIBILITY_PUBLIC)
+                    .setCategory(Notification.CATEGORY_TRANSPORT)
+                    .setCustomContentView(compactViews)
+                    .setCustomBigContentView(expandedViews)
+                    .setColor(darkBgColor)
+                    .setStyle(Notification.DecoratedCustomViewStyle())
+
+                MediaNotification(base.notificationId, builder.build())
+            } catch (_: Throwable) {
+                base
+            }
+        }
+
+        private fun extractLargeIconBitmap(notification: Notification): Bitmap? {
+            val icon = notification.getLargeIcon() ?: return null
+            val drawable = icon.loadDrawable(serviceContext) ?: return null
+            return (drawable as? BitmapDrawable)?.bitmap
+        }
+
+        private fun bindArtworkAndText(
+            views: RemoteViews,
+            roundedArt: Bitmap?,
+            title: String,
+            subtitle: String
+        ) {
+            if (roundedArt != null) {
+                views.setImageViewBitmap(R.id.notification_artwork, roundedArt)
+            } else {
+                views.setImageViewResource(R.id.notification_artwork, R.drawable.ic_notification_small)
+            }
+            views.setTextViewText(R.id.notification_title, title)
+            views.setTextViewText(R.id.notification_subtitle, subtitle)
+            views.setViewVisibility(
+                R.id.notification_subtitle,
+                if (subtitle.isNotBlank()) View.VISIBLE else View.GONE
+            )
+        }
+
+        private fun bindActionButton(
+            views: RemoteViews,
+            buttonId: Int,
+            action: Notification.Action?
+        ) {
+            if (action == null) {
+                views.setViewVisibility(buttonId, View.GONE)
+                return
+            }
+            views.setViewVisibility(buttonId, View.VISIBLE)
+            val icon = action.getIcon()
+            if (icon != null) {
+                views.setImageViewIcon(buttonId, icon)
+            }
+            views.setOnClickPendingIntent(buttonId, action.actionIntent)
+            val label = action.title
+            if (!label.isNullOrBlank()) {
+                views.setContentDescription(buttonId, label)
+            }
+        }
+
+        private fun extractDarkNotificationTint(bitmap: Bitmap?): Int {
+            val fallback = Color.parseColor("#18181B")
+            if (bitmap == null || bitmap.isRecycled) return fallback
+            return try {
+                val palette = Palette.from(bitmap).maximumColorCount(8).generate()
+                val swatchColor = palette.getDarkMutedColor(
+                    palette.getDarkVibrantColor(
+                        palette.getDominantColor(fallback)
+                    )
+                )
+                ColorUtils.blendARGB(fallback, swatchColor, 0.38f)
+            } catch (_: Throwable) {
+                fallback
+            }
+        }
+    }
+
+    @OptIn(UnstableApi::class)
     private class SonnetMediaNotificationProvider(
         private val serviceContext: Context
     ) : DefaultMediaNotificationProvider(
@@ -268,6 +483,9 @@ class PlaybackService : MediaSessionService() {
         init {
             setSmallIcon(R.drawable.ic_notification_small)
         }
+
+        fun resolveSubtitle(metadata: MediaMetadata): CharSequence? =
+            getNotificationContentText(metadata)
 
         override fun getNotificationContentText(metadata: MediaMetadata): CharSequence? {
             val artist = metadata.artist?.toString()?.trim().orEmpty()
@@ -429,4 +647,47 @@ class PlaybackService : MediaSessionService() {
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
         }
     }
+}
+
+@OptIn(UnstableApi::class)
+private class SquareCropBitmapLoader(
+    private val delegate: BitmapLoader,
+    private val executor: ExecutorService
+) : BitmapLoader {
+    override fun supportsMimeType(mimeType: String): Boolean = delegate.supportsMimeType(mimeType)
+
+    override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> =
+        Futures.transform(delegate.decodeBitmap(data), { it?.let(::centerCropSquareBitmap) }, executor)
+
+    override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> =
+        Futures.transform(delegate.loadBitmap(uri), { it?.let(::centerCropSquareBitmap) }, executor)
+}
+
+internal fun centerCropSquareBitmap(source: Bitmap): Bitmap {
+    if (source.isRecycled) return source
+    val w = source.width
+    val h = source.height
+    if (w <= 0 || h <= 0 || w == h) return source
+    val size = minOf(w, h)
+    val left = (w - size) / 2
+    val top = (h - size) / 2
+    return Bitmap.createBitmap(source, left, top, size, size)
+}
+
+private fun createRoundedSquareBitmap(
+    source: Bitmap,
+    targetSizePx: Int,
+    cornerFraction: Float
+): Bitmap {
+    val square = centerCropSquareBitmap(source)
+    val outSize = targetSizePx.coerceAtLeast(64)
+    val output = Bitmap.createBitmap(outSize, outSize, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(output)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    val radius = outSize * cornerFraction
+    val rectF = RectF(0f, 0f, outSize.toFloat(), outSize.toFloat())
+    canvas.drawRoundRect(rectF, radius, radius, paint)
+    paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+    canvas.drawBitmap(square, Rect(0, 0, square.width, square.height), rectF, paint)
+    return output
 }

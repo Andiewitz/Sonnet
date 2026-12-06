@@ -55,6 +55,7 @@ import com.example.SonnetApplication
 import com.example.domain.analytics.ListeningInsightsAggregator
 import com.example.presentation.component.AlbumArt
 import com.example.presentation.theme.BgPrimary
+import com.example.presentation.theme.LiquidGlassIconButton
 import com.example.presentation.theme.LocalSonnetHaptics
 import com.example.presentation.theme.MonoTextStyle
 import com.example.presentation.theme.Radius2
@@ -114,32 +115,17 @@ fun InsightsScreen(navController: NavController) {
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
                     ) {
-                        val backInteraction = remember { MutableInteractionSource() }
-                        IconButton(
-                            onClick = {
-                                haptics.tap()
-                                navController.popBackStack()
-                            },
-                            interactionSource = backInteraction,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .sonnetPressScale(backInteraction, scaleDown = 0.88f)
-                                .testTag("insights_back_button")
+                        LiquidGlassIconButton(
+                            onClick = { navController.popBackStack() },
+                            visualSize = 40.dp,
+                            modifier = Modifier.testTag("insights_back_button")
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(Surface2),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = SonnetIcons.ChevronLeft,
-                                    contentDescription = "Back",
-                                    tint = TextPrimary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
+                            Icon(
+                                imageVector = SonnetIcons.ChevronLeft,
+                                contentDescription = "Back",
+                                tint = TextPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
 
                         Spacer(modifier = Modifier.height(8.dp))

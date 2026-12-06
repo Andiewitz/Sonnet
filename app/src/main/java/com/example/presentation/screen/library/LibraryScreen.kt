@@ -76,6 +76,7 @@ import com.example.presentation.component.SonnetFrostedMenuOption
 import com.example.presentation.component.TrackActionSheet
 import com.example.presentation.component.TrackItem
 import com.example.presentation.theme.BgPrimary
+import com.example.presentation.theme.LiquidGlassIconButton
 import com.example.presentation.theme.LocalMotionSettings
 import com.example.presentation.theme.LocalSonnetHaptics
 import com.example.presentation.theme.SonnetIcons
@@ -309,8 +310,12 @@ fun LibraryScreen(
     if (showAddDialog) {
         CreatePlaylistSheet(
             onDismiss = { showAddDialog = false },
-            onCreate = { name ->
-                viewModel.createPlaylist(name)
+            onCreate = { name, description, customCoverUri ->
+                viewModel.createPlaylist(
+                    name = name,
+                    description = description,
+                    customCoverUri = customCoverUri
+                )
             }
         )
     }
@@ -407,7 +412,7 @@ private fun LibraryHomeContent(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(start = 16.dp, end = 13.dp, top = 12.dp, bottom = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -417,49 +422,32 @@ private fun LibraryHomeContent(
                     color = TextPrimary
                 )
 
-                val haptics = LocalSonnetHaptics.current
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val aiInteraction = remember { MutableInteractionSource() }
-                    IconButton(
-                        onClick = {
-                            haptics.tap()
-                            onAiPlaylistClick()
-                        },
-                        interactionSource = aiInteraction,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .padding(4.dp)
-                            .sonnetPressScale(aiInteraction, scaleDown = 0.90f)
-                            .background(Surface2, CircleShape)
-                            .testTag("library_ai_playlist_button")
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    LiquidGlassIconButton(
+                        onClick = onAiPlaylistClick,
+                        accented = true,
+                        modifier = Modifier.testTag("library_ai_playlist_button")
                     ) {
                         Icon(
                             imageVector = SonnetIcons.Sparkles,
                             contentDescription = stringResource(R.string.library_ai_playlist),
                             tint = TintBlue,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     }
 
-                    val newPlaylistInteraction = remember { MutableInteractionSource() }
-                    IconButton(
-                        onClick = {
-                            haptics.tap()
-                            onNewPlaylistClick()
-                        },
-                        interactionSource = newPlaylistInteraction,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .padding(4.dp)
-                            .sonnetPressScale(newPlaylistInteraction, scaleDown = 0.90f)
-                            .background(Surface2, CircleShape)
-                            .testTag("library_new_playlist_button")
+                    LiquidGlassIconButton(
+                        onClick = onNewPlaylistClick,
+                        modifier = Modifier.testTag("library_new_playlist_button")
                     ) {
                         Icon(
                             imageVector = SonnetIcons.Plus,
                             contentDescription = stringResource(R.string.library_new_playlist),
-                            tint = TintBlue,
-                            modifier = Modifier.size(22.dp)
+                            tint = TextPrimary,
+                            modifier = Modifier.size(21.dp)
                         )
                     }
                 }
@@ -471,9 +459,8 @@ private fun LibraryHomeContent(
                 query = filterQuery,
                 placeholder = stringResource(R.string.library_filter_placeholder),
                 onQueryChange = onFilterQueryChange,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 18.dp)
             )
-            Spacer(modifier = Modifier.height(8.dp))
         }
 
         if (trimmedQuery.isNotEmpty()) {
@@ -647,26 +634,19 @@ private fun LibraryCategoryDrillDown(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 6.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+                    .padding(start = 11.dp, end = 11.dp, top = 4.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val haptics = LocalSonnetHaptics.current
-                val backInteraction = remember { MutableInteractionSource() }
-                IconButton(
-                    onClick = {
-                        haptics.tap()
-                        onBack()
-                    },
-                    interactionSource = backInteraction,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .sonnetPressScale(backInteraction, scaleDown = 0.88f)
-                        .testTag("library_back_button")
+                LiquidGlassIconButton(
+                    onClick = onBack,
+                    visualSize = 38.dp,
+                    modifier = Modifier.testTag("library_back_button")
                 ) {
                     Icon(
                         imageVector = SonnetIcons.ChevronLeft,
                         contentDescription = stringResource(R.string.library_back),
-                        tint = TintBlue
+                        tint = TextPrimary,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
 
@@ -678,26 +658,20 @@ private fun LibraryCategoryDrillDown(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .weight(1f)
-                        .padding(horizontal = 4.dp)
+                        .padding(horizontal = 8.dp)
                 )
 
                 Box {
-                    val sortInteraction = remember { MutableInteractionSource() }
-                    IconButton(
-                        onClick = {
-                            haptics.tap()
-                            showSortMenu = true
-                        },
-                        interactionSource = sortInteraction,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .sonnetPressScale(sortInteraction, scaleDown = 0.88f)
-                            .testTag("library_sort_button")
+                    LiquidGlassIconButton(
+                        onClick = { showSortMenu = true },
+                        visualSize = 38.dp,
+                        modifier = Modifier.testTag("library_sort_button")
                     ) {
                         Icon(
                             imageVector = SonnetIcons.Sort,
                             contentDescription = stringResource(R.string.library_sort),
-                            tint = TintBlue
+                            tint = TextPrimary,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                     val availableSorts = if (category == LibraryCategory.ALBUMS || category == LibraryCategory.SONGS) {
@@ -729,17 +703,10 @@ private fun LibraryCategoryDrillDown(
                 }
 
                 if (category != LibraryCategory.SONGS) {
-                    val viewToggleInteraction = remember { MutableInteractionSource() }
-                    IconButton(
-                        onClick = {
-                            haptics.tap()
-                            onToggleView()
-                        },
-                        interactionSource = viewToggleInteraction,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .sonnetPressScale(viewToggleInteraction, scaleDown = 0.88f)
-                            .testTag("library_view_toggle_button")
+                    LiquidGlassIconButton(
+                        onClick = onToggleView,
+                        visualSize = 38.dp,
+                        modifier = Modifier.testTag("library_view_toggle_button")
                     ) {
                         AnimatedContent(
                             targetState = isGridView,
@@ -749,29 +716,24 @@ private fun LibraryCategoryDrillDown(
                             Icon(
                                 imageVector = if (grid) SonnetIcons.List else SonnetIcons.Grid,
                                 contentDescription = stringResource(R.string.library_toggle_view),
-                                tint = TintBlue
+                                tint = TextPrimary,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
                 }
 
                 if (category == LibraryCategory.PLAYLISTS) {
-                    val addInteraction = remember { MutableInteractionSource() }
-                    IconButton(
-                        onClick = {
-                            haptics.tap()
-                            onNewPlaylistClick()
-                        },
-                        interactionSource = addInteraction,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .sonnetPressScale(addInteraction, scaleDown = 0.88f)
-                            .testTag("library_drilldown_new_playlist_button")
+                    LiquidGlassIconButton(
+                        onClick = onNewPlaylistClick,
+                        visualSize = 38.dp,
+                        modifier = Modifier.testTag("library_drilldown_new_playlist_button")
                     ) {
                         Icon(
                             imageVector = SonnetIcons.Plus,
                             contentDescription = stringResource(R.string.library_new_playlist),
-                            tint = TintBlue
+                            tint = TintBlue,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
@@ -783,7 +745,7 @@ private fun LibraryCategoryDrillDown(
                 query = filterQuery,
                 placeholder = stringResource(R.string.library_filter_category_placeholder, categoryTitle.lowercase()),
                 onQueryChange = onFilterQueryChange,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 14.dp)
             )
         }
 
@@ -813,8 +775,8 @@ private fun LibraryCategoryDrillDown(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .staggeredEntrance(rowIndex)
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                .padding(start = 16.dp, end = 16.dp, bottom = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
                             for (playlist in chunk) {
                                 PlaylistGridTile(
@@ -870,8 +832,8 @@ private fun LibraryCategoryDrillDown(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .staggeredEntrance(rowIndex)
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                .padding(start = 16.dp, end = 16.dp, bottom = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
                             for (album in chunk) {
                                 AlbumGridTile(
@@ -921,8 +883,8 @@ private fun LibraryCategoryDrillDown(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .staggeredEntrance(rowIndex)
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                .padding(start = 16.dp, end = 16.dp, bottom = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
                             for (artist in chunk) {
                                 ArtistGridTile(

@@ -148,9 +148,17 @@ class LibraryViewModel(
     val isPlaying = audioPlayer.isPlaying
     val currentPosition = audioPlayer.currentPosition
 
-    fun createPlaylist(name: String) {
+    fun createPlaylist(
+        name: String,
+        description: String = "",
+        customCoverUri: String? = null
+    ) {
         viewModelScope.launch {
-            createPlaylistUseCase(name)
+            createPlaylistUseCase(
+                name = name,
+                description = description,
+                customCoverUri = customCoverUri
+            )
         }
     }
 

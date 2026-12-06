@@ -71,6 +71,7 @@ import com.example.presentation.component.TrackItem
 import com.example.presentation.component.TrackItemSkeleton
 import com.example.presentation.theme.BgPrimary
 import com.example.presentation.theme.CuratedTitleStyle
+import com.example.presentation.theme.LiquidGlassIconButton
 import com.example.presentation.theme.LocalMotionSettings
 import com.example.presentation.theme.LocalSonnetHaptics
 import com.example.presentation.theme.MonoTextStyle
@@ -147,14 +148,14 @@ fun HomeScreen(navController: NavController) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                                .padding(start = 16.dp, end = 13.dp, top = 12.dp, bottom = 12.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.Top
                         ) {
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .padding(end = 16.dp)
+                                    .padding(end = 12.dp)
                             ) {
                                 val greeting = remember {
                                     when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
@@ -182,19 +183,9 @@ fun HomeScreen(navController: NavController) {
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                val insightsInteraction = remember { MutableInteractionSource() }
-                                IconButton(
-                                    onClick = {
-                                        haptics.tap()
-                                        navController.navigate("insights")
-                                    },
-                                    interactionSource = insightsInteraction,
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .padding(4.dp)
-                                        .sonnetPressScale(insightsInteraction, scaleDown = 0.90f)
-                                        .background(Surface2, CircleShape)
-                                        .testTag("home_insights_button")
+                                LiquidGlassIconButton(
+                                    onClick = { navController.navigate("insights") },
+                                    modifier = Modifier.testTag("home_insights_button")
                                 ) {
                                     Icon(
                                         imageVector = SonnetIcons.ChartBar,
@@ -205,22 +196,13 @@ fun HomeScreen(navController: NavController) {
                                 }
 
                                 Box(contentAlignment = Alignment.TopEnd) {
-                                    val eqInteraction = remember { MutableInteractionSource() }
-                                    IconButton(
-                                        onClick = {
-                                            haptics.tap()
-                                            showEqualizer = true
-                                        },
-                                        interactionSource = eqInteraction,
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .padding(4.dp)
-                                            .sonnetPressScale(eqInteraction, scaleDown = 0.90f)
-                                            .background(Surface2, CircleShape)
-                                            .testTag("home_equalizer_button")
+                                    LiquidGlassIconButton(
+                                        onClick = { showEqualizer = true },
+                                        accented = isEqEnabled,
+                                        modifier = Modifier.testTag("home_equalizer_button")
                                     ) {
                                         EqualizerIcon(
-                                            tint = TextPrimary,
+                                            tint = if (isEqEnabled) TintBlue else TextPrimary,
                                             size = 20.dp
                                         )
                                     }
@@ -239,6 +221,7 @@ fun HomeScreen(navController: NavController) {
                                                 .size(8.dp)
                                                 .clip(CircleShape)
                                                 .background(TintBlue)
+                                                .border(1.dp, BgPrimary, CircleShape)
                                         )
                                     }
                                 }

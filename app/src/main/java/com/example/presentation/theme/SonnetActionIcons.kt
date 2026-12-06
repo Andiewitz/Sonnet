@@ -454,4 +454,27 @@ internal object SonnetActionIcons {
             }
         }
     }
+
+    val Camera: ImageVector by lazy {
+        buildSonnetIcon("SonnetCamera") {
+            strokePath(strokeWidth = 1.85f) {
+                moveTo(3.4f, 9.2f)
+                curveTo(3.4f, 7.98f, 4.38f, 7.0f, 5.6f, 7.0f)
+                lineTo(7.4f, 7.0f)
+                lineTo(8.9f, 4.9f)
+                curveTo(9.28f, 4.38f, 9.88f, 4.1f, 10.52f, 4.1f)
+                lineTo(13.48f, 4.1f)
+                curveTo(14.12f, 4.1f, 14.72f, 4.38f, 15.1f, 4.9f)
+                lineTo(16.6f, 7.0f)
+                lineTo(18.4f, 7.0f)
+                curveTo(19.62f, 7.0f, 20.6f, 7.98f, 20.6f, 9.2f)
+                lineTo(20.6f, 17.4f)
+                curveTo(20.6f, 18.62f, 19.62f, 19.6f, 18.4f, 19.6f)
+                lineTo(5.6f, 19.6f)
+                curveTo(4.38f, 19.6f, 3.4f, 18.62f, 3.4f, 17.4f)
+                close()
+                circleSubpath(cx = 12.0f, cy = 13.1f, r = 3.25f)
+            }
+        }
+    }
 }

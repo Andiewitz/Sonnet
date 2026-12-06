@@ -324,4 +324,120 @@ class PerformanceOptimizationsTest {
             overridesOnStartCommand
         )
     }
+
+    @Test
+    fun playOverOtherMediaIgnoresAudioFocusLossCallbacks() {
+        val lossEvents = listOf(
+            android.media.AudioManager.AUDIOFOCUS_LOSS,
+            android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+            android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK
+        )
+        for (event in lossEvents) {
+            assertTrue(
+                com.example.player.AudioPlayer.shouldPauseOnAudioFocusChange(
+                    playOverOtherMedia = false,
+                    focusChange = event
+                )
+            )
+            org.junit.Assert.assertFalse(
+                com.example.player.AudioPlayer.shouldPauseOnAudioFocusChange(
+                    playOverOtherMedia = true,
+                    focusChange = event
+                )
+            )
+        }
+        org.junit.Assert.assertFalse(
+            com.example.player.AudioPlayer.shouldPauseOnAudioFocusChange(
+                playOverOtherMedia = false,
+                focusChange = android.media.AudioManager.AUDIOFOCUS_GAIN
+            )
+        )
+    }
+
+    @Test
+    fun equalizerActiveEffectsAndAudioOffloadGating() {
+        // Active effects calculation
+        org.junit.Assert.assertFalse(
+            com.example.player.EqualizerManager.computeHasActiveEffects(
+                enabled = false,
+                bassLevel = 80,
+                virtualizerLevel = 50,
+                bandGains = listOf(60, 0, 0, 0, 0)
+            )
+        )
+        org.junit.Assert.assertFalse(
+            com.example.player.EqualizerManager.computeHasActiveEffects(
+                enabled = true,
+                bassLevel = 0,
+                virtualizerLevel = 0,
+                bandGains = listOf(0, 0, 0, 0, 0)
+            )
+        )
+        assertTrue(
+            com.example.player.EqualizerManager.computeHasActiveEffects(
+                enabled = true,
+                bassLevel = 25,
+                virtualizerLevel = 0,
+                bandGains = listOf(0, 0, 0, 0, 0)
+            )
+        )
+        assertTrue(
+            com.example.player.EqualizerManager.computeHasActiveEffects(
+                enabled = true,
+                bassLevel = 0,
+                virtualizerLevel = 30,
+                bandGains = listOf(0, 0, 0, 0, 0)
+            )
+        )
+        assertTrue(
+            com.example.player.EqualizerManager.computeHasActiveEffects(
+                enabled = true,
+                bassLevel = 0,
+                virtualizerLevel = 0,
+                bandGains = listOf(0, 0, -20, 0, 0)
+            )
+        )
+
+        // Offload stays enabled ONLY when no visualizer, no EQ effects, and no Normalize Volume
+        assertTrue(
+            com.example.player.AudioPlayer.shouldEnableAudioOffload(
+                diagnosticOffloadEnabled = true,
+                spectrumCollectorCount = 0,
+                hasActiveEqEffects = false,
+                normalizeVolumeEnabled = false
+            )
+        )
+        org.junit.Assert.assertFalse(
+            com.example.player.AudioPlayer.shouldEnableAudioOffload(
+                diagnosticOffloadEnabled = true,
+                spectrumCollectorCount = 0,
+                hasActiveEqEffects = true,
+                normalizeVolumeEnabled = false
+            )
+        )
+        org.junit.Assert.assertFalse(
+            com.example.player.AudioPlayer.shouldEnableAudioOffload(
+                diagnosticOffloadEnabled = true,
+                spectrumCollectorCount = 0,
+                hasActiveEqEffects = false,
+                normalizeVolumeEnabled = true
+            )
+        )
+        org.junit.Assert.assertFalse(
+            com.example.player.AudioPlayer.shouldEnableAudioOffload(
+                diagnosticOffloadEnabled = true,
+                spectrumCollectorCount = 1,
+                hasActiveEqEffects = false,
+                normalizeVolumeEnabled = false
+            )
+        )
+        org.junit.Assert.assertFalse(
+            com.example.player.AudioPlayer.shouldEnableAudioOffload(
+                diagnosticOffloadEnabled = false,
+                spectrumCollectorCount = 0,
+                hasActiveEqEffects = false,
+                normalizeVolumeEnabled = false
+            )
+        )
+    }
 }

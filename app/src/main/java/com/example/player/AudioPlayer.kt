@@ -35,6 +35,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -53,6 +54,7 @@ class AudioPlayer(
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var currentLoudnessSessionId: Int = 0
     private var isNormalizeVolume = false
+    private val _normalizeVolumeEnabled = MutableStateFlow(false)
 
     companion object {
         internal const val OFFLOAD_REENABLE_DEBOUNCE_MS = 400L
@@ -80,6 +82,28 @@ class AudioPlayer(
         ): Boolean {
             if (isServiceRunning) return false
             return lastStartElapsedMs == 0L || (nowElapsedMs - lastStartElapsedMs) >= minIntervalMs
+        }
+
+        internal fun shouldPauseOnAudioFocusChange(
+            playOverOtherMedia: Boolean,
+            focusChange: Int
+        ): Boolean {
+            if (playOverOtherMedia) return false
+            return focusChange == AudioManager.AUDIOFOCUS_LOSS ||
+                focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT ||
+                focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK
+        }
+
+        internal fun shouldEnableAudioOffload(
+            diagnosticOffloadEnabled: Boolean,
+            spectrumCollectorCount: Int,
+            hasActiveEqEffects: Boolean,
+            normalizeVolumeEnabled: Boolean
+        ): Boolean {
+            return diagnosticOffloadEnabled &&
+                spectrumCollectorCount == 0 &&
+                !hasActiveEqEffects &&
+                !normalizeVolumeEnabled
         }
     }
 
@@ -129,8 +153,12 @@ class AudioPlayer(
     private var focusRequest: AudioFocusRequest? = null
     private var playOnFocusGain = false
 
+    private val _playOverOtherMedia = MutableStateFlow(false)
+    val playOverOtherMedia: StateFlow<Boolean> = _playOverOtherMedia.asStateFlow()
+
     private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
         mainHandler.post {
+            if (_playOverOtherMedia.value) return@post
             when (focusChange) {
                 AudioManager.AUDIOFOCUS_LOSS -> {
                     playOnFocusGain = false
@@ -152,6 +180,7 @@ class AudioPlayer(
     }
 
     private fun requestAudioFocus(): Boolean {
+        if (_playOverOtherMedia.value) return true
         val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
                 .setAudioAttributes(
@@ -266,6 +295,10 @@ class AudioPlayer(
 
                 val savedNormalize = userPreferencesDataStore.isNormalizeVolume.first()
                 isNormalizeVolume = savedNormalize
+                _normalizeVolumeEnabled.value = savedNormalize
+
+                val savedPlayOverOtherMedia = userPreferencesDataStore.playOverOtherMedia.first()
+                _playOverOtherMedia.value = savedPlayOverOtherMedia
             } catch (e: Exception) {
                 Log.e("AudioPlayer", "Error loading saved preferences: ${e.message}")
             }
@@ -274,8 +307,20 @@ class AudioPlayer(
 
     private fun observeSpectrumCollectorsForOffload() {
         scope.launch {
-            spectrumProcessor.subscriptionCount.collect { count ->
-                if (count > 0 || !PerfDiagnostics.hardwareOffloadEnabled.value) {
+            combine(
+                spectrumProcessor.subscriptionCount,
+                equalizerManager.hasActiveEffects,
+                _normalizeVolumeEnabled,
+                PerfDiagnostics.hardwareOffloadEnabled
+            ) { collectorCount, hasActiveEq, normalizeOn, diagOffload ->
+                shouldEnableAudioOffload(
+                    diagnosticOffloadEnabled = diagOffload,
+                    spectrumCollectorCount = collectorCount,
+                    hasActiveEqEffects = hasActiveEq,
+                    normalizeVolumeEnabled = normalizeOn
+                )
+            }.collect { wantOffload ->
+                if (!wantOffload) {
                     offloadToggleJob?.cancel()
                     offloadToggleJob = null
                     applyAudioOffloadMode(enableOffload = false)
@@ -283,9 +328,13 @@ class AudioPlayer(
                     offloadToggleJob?.cancel()
                     offloadToggleJob = scope.launch {
                         delay(OFFLOAD_REENABLE_DEBOUNCE_MS)
-                        if (spectrumProcessor.subscriptionCount.value == 0 &&
-                            PerfDiagnostics.hardwareOffloadEnabled.value
-                        ) {
+                        val stillWantOffload = shouldEnableAudioOffload(
+                            diagnosticOffloadEnabled = PerfDiagnostics.hardwareOffloadEnabled.value,
+                            spectrumCollectorCount = spectrumProcessor.subscriptionCount.value,
+                            hasActiveEqEffects = equalizerManager.hasActiveEffects.value,
+                            normalizeVolumeEnabled = _normalizeVolumeEnabled.value
+                        )
+                        if (stillWantOffload) {
                             applyAudioOffloadMode(enableOffload = true)
                         }
                     }
@@ -298,7 +347,12 @@ class AudioPlayer(
         PerfDiagnostics.hardwareOffloadEnabled.value = enabled
         offloadToggleJob?.cancel()
         offloadToggleJob = null
-        val shouldEnable = enabled && spectrumProcessor.subscriptionCount.value == 0
+        val shouldEnable = shouldEnableAudioOffload(
+            diagnosticOffloadEnabled = enabled,
+            spectrumCollectorCount = spectrumProcessor.subscriptionCount.value,
+            hasActiveEqEffects = equalizerManager.hasActiveEffects.value,
+            normalizeVolumeEnabled = _normalizeVolumeEnabled.value
+        )
         applyAudioOffloadMode(enableOffload = shouldEnable)
     }
 
@@ -328,6 +382,12 @@ class AudioPlayer(
                 .buildUpon()
                 .setAudioOffloadPreferences(buildAudioOffloadPreferences(enableOffload))
                 .build()
+            if (!enableOffload) {
+                val sessionId = player.audioSessionId
+                if (sessionId != C.AUDIO_SESSION_ID_UNSET && sessionId > 0) {
+                    equalizerManager.ensureSessionBound(sessionId)
+                }
+            }
         } catch (e: Exception) {
             Log.w("AudioPlayer", "Unable to update audio offload mode ($enableOffload): ${e.message}")
         }
@@ -421,6 +481,7 @@ class AudioPlayer(
 
     fun setNormalizeVolume(enabled: Boolean) {
         isNormalizeVolume = enabled
+        _normalizeVolumeEnabled.value = enabled
         val sessionId = currentLoudnessSessionId
         scope.launch(Dispatchers.IO) {
             try {
@@ -441,6 +502,23 @@ class AudioPlayer(
                 }
             } catch (e: Exception) {
                 Log.e("AudioPlayer", "Error setting normalize volume: ${e.message}")
+            }
+        }
+    }
+
+    fun setPlayOverOtherMedia(enabled: Boolean) {
+        _playOverOtherMedia.value = enabled
+        if (enabled) {
+            playOnFocusGain = false
+            abandonAudioFocus()
+        } else if (player.isPlaying) {
+            requestAudioFocus()
+        }
+        scope.launch {
+            try {
+                userPreferencesDataStore.setPlayOverOtherMedia(enabled)
+            } catch (e: Exception) {
+                Log.e("AudioPlayer", "Error saving play over other media: ${e.message}")
             }
         }
     }

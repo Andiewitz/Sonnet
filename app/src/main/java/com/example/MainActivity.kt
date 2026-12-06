@@ -523,8 +523,9 @@ class MainActivity : ComponentActivity() {
                         }
                     )
 
-                    com.example.debug.PerfDiagnosticOverlay(
+                    PerfHudHost(
                         audioPlayer = audioPlayer,
+                        perfHudEnabledFlow = appContainer.userPreferencesDataStore.perfHudEnabled,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .zIndex(99f)
@@ -634,5 +635,20 @@ private fun NowPlayingOverlayHost(
                 }
             )
         }
+    }
+}
+
+@Composable
+private fun PerfHudHost(
+    audioPlayer: com.example.player.AudioPlayer,
+    perfHudEnabledFlow: kotlinx.coroutines.flow.Flow<Boolean>,
+    modifier: Modifier = Modifier
+) {
+    val enabled by perfHudEnabledFlow.collectAsStateWithLifecycle(initialValue = false)
+    if (enabled) {
+        com.example.debug.PerfDiagnosticOverlay(
+            audioPlayer = audioPlayer,
+            modifier = modifier
+        )
     }
 }

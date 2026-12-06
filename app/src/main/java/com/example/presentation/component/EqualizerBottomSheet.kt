@@ -41,6 +41,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -113,6 +114,12 @@ fun EqualizerBottomSheet(
 
     val haptics = LocalSonnetHaptics.current
     val reducedMotion = LocalMotionSettings.current.reducedMotion
+
+    DisposableEffect(equalizerManager) {
+        onDispose {
+            equalizerManager.flushPendingSave()
+        }
+    }
 
     SonnetBottomSheet(
         onDismiss = onDismiss,

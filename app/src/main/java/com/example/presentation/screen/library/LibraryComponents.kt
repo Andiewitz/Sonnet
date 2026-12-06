@@ -258,7 +258,7 @@ internal fun LibraryCategoryDirectory(
 private fun DirectoryDivider() {
     HorizontalDivider(
         color = SeparatorColor,
-        thickness = 1.dp,
+        thickness = 0.5.dp,
         modifier = Modifier.padding(start = 54.dp, end = 16.dp)
     )
 }
@@ -281,7 +281,7 @@ private fun LibraryCategoryRow(
                 role = Role.Button,
                 onClick = onClick
             )
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
@@ -302,12 +302,12 @@ private fun LibraryCategoryRow(
             style = MonoTextStyle,
             color = TextSecondary
         )
-        Spacer(modifier = Modifier.width(6.dp))
+        Spacer(modifier = Modifier.width(8.dp))
         Icon(
             imageVector = SonnetIcons.ChevronRight,
             contentDescription = null,
             tint = TextTertiary,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(18.dp)
         )
     }
 }
@@ -321,7 +321,7 @@ internal fun LazyListScope.recentlyAddedGridItems(
             text = stringResource(R.string.library_recently_added),
             style = MaterialTheme.typography.titleLarge,
             color = TextPrimary,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 26.dp, bottom = 12.dp)
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 12.dp)
         )
     }
 
@@ -334,8 +334,8 @@ internal fun LazyListScope.recentlyAddedGridItems(
             modifier = Modifier
                 .fillMaxWidth()
                 .staggeredEntrance(rowIndex)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(start = 16.dp, end = 16.dp, bottom = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             for (recent in chunk) {
                 RecentlyAddedTile(
@@ -451,7 +451,7 @@ internal fun LibraryEmptyStateCard(
         border = BorderStroke(1.dp, SeparatorColor),
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 16.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp)
     ) {
         Column(
             modifier = Modifier
@@ -636,7 +636,7 @@ private fun FilterGroupHeader(title: String) {
         text = title,
         style = MaterialTheme.typography.titleLarge,
         color = TextPrimary,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 6.dp)
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp)
     )
 }
 
@@ -654,7 +654,7 @@ internal fun SongsActionBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Button(
@@ -735,7 +735,7 @@ internal fun PlaylistListRow(
                 role = Role.Button,
                 onClick = onClick
             )
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         PlaylistArtwork(
@@ -827,7 +827,7 @@ internal fun AlbumListRow(
                 role = Role.Button,
                 onClick = onClick
             )
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         AlbumArt(
@@ -922,7 +922,7 @@ internal fun ArtistListRow(
                 role = Role.Button,
                 onClick = onClick
             )
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(

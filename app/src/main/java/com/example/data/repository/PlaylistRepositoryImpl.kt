@@ -15,11 +15,35 @@ class PlaylistRepositoryImpl(
     override fun getAllPlaylists(): Flow<List<Playlist>> {
         return playlistDao.getPlaylistsWithTracks().map { list ->
             list.map { item ->
+                val customCover = item.playlist.customCoverUri?.takeIf { it.isNotBlank() }
+                val resolvedArtwork = if (customCover != null) {
+                    listOf(customCover)
+                } else {
+                    item.tracks.mapNotNull { it.albumArtUri }.take(4)
+                }
                 Playlist(
                     id = item.playlist.id,
                     name = item.playlist.name,
                     trackCount = item.tracks.size,
-                    artworkUris = item.tracks.mapNotNull { it.albumArtUri }.take(4)
+                    artworkUris = resolvedArtwork,
+                    description = item.playlist.description,
+                    customCoverUri = customCover
+                )
+            }
+        }
+    }
+
+    override fun getPlaylistById(playlistId: Long): Flow<Playlist?> {
+        return playlistDao.getPlaylistById(playlistId).map { entity ->
+            entity?.let {
+                val customCover = it.customCoverUri?.takeIf { uri -> uri.isNotBlank() }
+                Playlist(
+                    id = it.id,
+                    name = it.name,
+                    trackCount = 0,
+                    artworkUris = if (customCover != null) listOf(customCover) else emptyList(),
+                    description = it.description,
+                    customCoverUri = customCover
                 )
             }
         }
@@ -31,8 +55,18 @@ class PlaylistRepositoryImpl(
         }
     }
 
-    override suspend fun createPlaylist(name: String): Long {
-        return playlistDao.insertPlaylist(PlaylistEntity(name = name))
+    override suspend fun createPlaylist(
+        name: String,
+        description: String,
+        customCoverUri: String?
+    ): Long {
+        return playlistDao.insertPlaylist(
+            PlaylistEntity(
+                name = name,
+                description = description.trim(),
+                customCoverUri = customCoverUri?.takeIf { it.isNotBlank() }
+            )
+        )
     }
 
     override suspend fun addTrackToPlaylist(playlistId: Long, trackId: Long) {

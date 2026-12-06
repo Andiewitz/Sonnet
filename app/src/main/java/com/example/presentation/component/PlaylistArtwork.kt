@@ -29,6 +29,8 @@ fun PlaylistArtwork(
     isAllSongs: Boolean = false
 ) {
     val validUris = remember(artworkUris) { artworkUris.filter { !it.isNullOrBlank() } }
+    val firstUri = validUris.firstOrNull()
+    val matchedPreset = remember(firstUri) { PlaylistCoverPresets.fromUri(firstUri) }
 
     Box(
         modifier = modifier
@@ -36,7 +38,12 @@ fun PlaylistArtwork(
             .background(Surface2),
         contentAlignment = Alignment.Center
     ) {
-        if (isAllSongs && validUris.size < 4) {
+        if (matchedPreset != null) {
+            PlaylistPresetArtwork(
+                preset = matchedPreset,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (isAllSongs && validUris.size < 4) {
             Icon(
                 imageVector = SonnetIcons.MusicLibrary,
                 contentDescription = null,
@@ -62,9 +69,9 @@ fun PlaylistArtwork(
                     AlbumArt(uri = validUris[3], maxSizePx = 192, modifier = Modifier.weight(1f).fillMaxHeight())
                 }
             }
-        } else if (validUris.isNotEmpty()) {
+        } else if (firstUri != null) {
             AlbumArt(
-                uri = validUris.first(),
+                uri = firstUri,
                 modifier = Modifier.fillMaxSize()
             )
         } else {

@@ -28,6 +28,8 @@
     <string name="settings_crossfade_duration">Duration</string>
     <string name="settings_normalize_title">Normalize volume</string>
     <string name="settings_normalize_subtitle">Keep loudness consistent across tracks</string>
+    <string name="settings_play_over_media_title">Play over other media</string>
+    <string name="settings_play_over_media_subtitle">Keep playing when other apps play audio</string>
 
     <string name="settings_section_library">Library</string>
     <string name="settings_scan_title">Scan for music</string>
@@ -35,6 +37,17 @@
     <string name="settings_scan_in_progress">Scanning device storage…</string>
     <string name="settings_scan_complete">Library scan complete</string>
     <string name="settings_scan_failed">Could not scan library</string>
+
+    <string name="settings_section_developer">Developer options</string>
+    <string name="settings_perf_hud_title">Performance HUD</string>
+    <string name="settings_perf_hud_subtitle">Show live FPS, frame timings, and debug switches</string>
+    <string name="settings_hide_dev_options_title">Hide developer options</string>
+    <string name="settings_hide_dev_options_subtitle">Tap version 7 times again to unlock</string>
+    <string name="settings_dev_steps_remaining">%1$d more taps to enable developer options</string>
+    <string name="settings_dev_one_step_remaining">1 more tap to enable developer options</string>
+    <string name="settings_dev_unlocked">Developer options unlocked</string>
+    <string name="settings_dev_already_unlocked">Developer options already enabled</string>
+    <string name="settings_dev_hidden">Developer options hidden</string>
 
     <string name="settings_section_about">About</string>
     <string name="settings_about_app_title">Sonnet</string>
@@ -78,7 +91,14 @@
     <string name="library_no_filter_results_body">Try a different keyword or clear the filter.</string>
 
     <string name="library_create_playlist_title">New Playlist</string>
-    <string name="library_create_playlist_label">Playlist name</string>
+    <string name="library_create_playlist_label">Playlist Title</string>
+    <string name="library_create_playlist_desc_placeholder">Add an optional description</string>
+    <string name="library_create_playlist_choose_photo">Choose cover photo</string>
+    <string name="library_create_playlist_change_photo">Change photo</string>
+    <string name="library_create_playlist_reset_cover">Reset</string>
+    <string name="library_create_playlist_cover_auto">Auto</string>
+    <string name="library_create_playlist_close_cd">Close</string>
+    <string name="library_create_playlist_confirm_cd">Create playlist</string>
     <string name="library_create_button">Create</string>
     <string name="library_cancel_button">Cancel</string>
     <string name="library_ai_playlist">Smart Mood Playlist</string>

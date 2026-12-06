@@ -76,11 +76,38 @@ class EqualizerManager(
     private val _bandFrequencyLabels = MutableStateFlow(listOf("60 Hz", "230 Hz", "910 Hz", "3.6 kHz", "14 kHz"))
     val bandFrequencyLabels: StateFlow<List<String>> = _bandFrequencyLabels.asStateFlow()
 
+    companion object {
+        internal fun computeHasActiveEffects(
+            enabled: Boolean,
+            bassLevel: Int,
+            virtualizerLevel: Int,
+            bandGains: List<Int>
+        ): Boolean {
+            if (!enabled) return false
+            if (bassLevel > 0 || virtualizerLevel > 0) return true
+            return bandGains.any { it != 0 }
+        }
+    }
+
+    private val _hasActiveEffects = MutableStateFlow(false)
+    val hasActiveEffects: StateFlow<Boolean> = _hasActiveEffects.asStateFlow()
+
     private var currentAudioSessionId: Int = 0
     private var hasBroadcastedOpenSession: Boolean = false
     private var persistJob: Job? = null
     private val stateLock = Any()
     private var hasUserMutation: Boolean = false
+    @Volatile
+    private var hasPendingPersist: Boolean = false
+
+    private fun refreshActiveEffectsFlagLocked() {
+        _hasActiveEffects.value = computeHasActiveEffects(
+            enabled = _isEnabled.value,
+            bassLevel = _bassLevel.value,
+            virtualizerLevel = _virtualizerLevel.value,
+            bandGains = _bandGains.value
+        )
+    }
 
     init {
         coroutineScope.launch(effectDispatcher) {
@@ -96,6 +123,7 @@ class EqualizerManager(
                         _bandGains.value = snapshot.bandGains
                         _currentPreset.value = EqualizerPreset.entries.find { it.name == snapshot.presetName }
                             ?: EqualizerPreset.CUSTOM
+                        refreshActiveEffectsFlagLocked()
                         true
                     }
                 }
@@ -109,11 +137,12 @@ class EqualizerManager(
         }
     }
 
-    private fun hasActiveDspEffect(): Boolean {
-        if (!_isEnabled.value) return false
-        if (_bassLevel.value > 0 || _virtualizerLevel.value > 0) return true
-        return _bandGains.value.any { it != 0 }
-    }
+    private fun hasActiveDspEffect(): Boolean = computeHasActiveEffects(
+        enabled = _isEnabled.value,
+        bassLevel = _bassLevel.value,
+        virtualizerLevel = _virtualizerLevel.value,
+        bandGains = _bandGains.value
+    )
 
     fun ensureSessionBound(audioSessionId: Int) {
         if (audioSessionId <= 0) return
@@ -290,6 +319,7 @@ class EqualizerManager(
         synchronized(stateLock) {
             hasUserMutation = true
             _isEnabled.value = enabled
+            refreshActiveEffectsFlagLocked()
         }
         coroutineScope.launch(effectDispatcher) {
             syncNativeEffectsLocked()
@@ -306,6 +336,7 @@ class EqualizerManager(
                 _virtualizerLevel.value = (preset.virtualizerStrength / 10).coerceIn(0, 100)
                 _bandGains.value = preset.bandGains
             }
+            refreshActiveEffectsFlagLocked()
         }
         coroutineScope.launch(effectDispatcher) {
             syncNativeEffectsLocked()
@@ -319,6 +350,7 @@ class EqualizerManager(
             hasUserMutation = true
             _bassLevel.value = clamped
             checkIfCustom()
+            refreshActiveEffectsFlagLocked()
         }
         coroutineScope.launch(effectDispatcher) {
             syncNativeEffectsLocked()
@@ -332,6 +364,7 @@ class EqualizerManager(
             hasUserMutation = true
             _virtualizerLevel.value = clamped
             checkIfCustom()
+            refreshActiveEffectsFlagLocked()
         }
         coroutineScope.launch(effectDispatcher) {
             syncNativeEffectsLocked()
@@ -347,6 +380,7 @@ class EqualizerManager(
                 current[bandIndex] = gain.coerceIn(-120, 120)
                 _bandGains.value = current
                 checkIfCustom()
+                refreshActiveEffectsFlagLocked()
                 true
             } else {
                 false
@@ -444,6 +478,12 @@ class EqualizerManager(
         }
     }
 
+    fun flushPendingSave() {
+        if (hasPendingPersist) {
+            persistSettings(immediate = true)
+        }
+    }
+
     private fun persistSettings(immediate: Boolean = false) {
         val enabled = _isEnabled.value
         val presetName = _currentPreset.value.name
@@ -451,6 +491,7 @@ class EqualizerManager(
         val virtualizer = _virtualizerLevel.value
         val gains = _bandGains.value
 
+        hasPendingPersist = true
         persistJob?.cancel()
         persistJob = coroutineScope.launch(Dispatchers.IO) {
             if (!immediate) {
@@ -464,6 +505,7 @@ class EqualizerManager(
                     virtualizer = virtualizer,
                     bandGains = gains
                 )
+                hasPendingPersist = false
             } catch (e: Exception) {
                 Log.e("EqualizerManager", "Error persisting equalizer settings: ${e.message}")
             }

@@ -39,6 +39,11 @@ class UserPreferencesDataStore(
         private val EQUALIZER_BASS = intPreferencesKey("equalizer_bass")
         private val EQUALIZER_VIRTUALIZER = intPreferencesKey("equalizer_virtualizer")
         private val EQUALIZER_BAND_GAINS = stringPreferencesKey("equalizer_band_gains")
+
+        // Audio focus & developer options
+        private val PLAY_OVER_OTHER_MEDIA = booleanPreferencesKey("play_over_other_media")
+        private val DEVELOPER_OPTIONS_UNLOCKED = booleanPreferencesKey("developer_options_unlocked")
+        private val PERF_HUD_ENABLED = booleanPreferencesKey("perf_hud_enabled")
     }
 
     private val safeDataFlow: Flow<Preferences> = context.dataStore.data
@@ -54,6 +59,9 @@ class UserPreferencesDataStore(
     val isHighQualityAudio: Flow<Boolean> = safeDataFlow.map { it[HIGH_QUALITY_AUDIO] ?: true }
     val isGaplessPlayback: Flow<Boolean> = safeDataFlow.map { it[GAPLESS_PLAYBACK] ?: true }
     val isNormalizeVolume: Flow<Boolean> = safeDataFlow.map { it[NORMALIZE_VOLUME] ?: false }
+    val playOverOtherMedia: Flow<Boolean> = safeDataFlow.map { it[PLAY_OVER_OTHER_MEDIA] ?: false }
+    val developerOptionsUnlocked: Flow<Boolean> = safeDataFlow.map { it[DEVELOPER_OPTIONS_UNLOCKED] ?: false }
+    val perfHudEnabled: Flow<Boolean> = safeDataFlow.map { it[PERF_HUD_ENABLED] ?: false }
     val shuffleMode: Flow<Boolean> = safeDataFlow.map { it[SHUFFLE_MODE] ?: false }
     val crossfadeEnabled: Flow<Boolean> = safeDataFlow.map { it[CROSSFADE_ENABLED] ?: true }
     val crossfadeDurationSeconds: Flow<Int> = safeDataFlow.map { it[CROSSFADE_DURATION_SECONDS] ?: 4 }
@@ -101,6 +109,23 @@ class UserPreferencesDataStore(
 
     suspend fun setNormalizeVolume(enabled: Boolean) {
         context.dataStore.edit { it[NORMALIZE_VOLUME] = enabled }
+    }
+
+    suspend fun setPlayOverOtherMedia(enabled: Boolean) {
+        context.dataStore.edit { it[PLAY_OVER_OTHER_MEDIA] = enabled }
+    }
+
+    suspend fun setDeveloperOptionsUnlocked(unlocked: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[DEVELOPER_OPTIONS_UNLOCKED] = unlocked
+            if (!unlocked) {
+                prefs[PERF_HUD_ENABLED] = false
+            }
+        }
+    }
+
+    suspend fun setPerfHudEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[PERF_HUD_ENABLED] = enabled }
     }
 
     suspend fun setShuffleMode(enabled: Boolean) {

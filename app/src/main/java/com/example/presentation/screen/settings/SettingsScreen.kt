@@ -123,6 +123,12 @@ fun SettingsScreen(navController: NavController) {
         .collectAsStateWithLifecycle(initialValue = 4)
     val isNormalizeVolume by appContainer.userPreferencesDataStore.isNormalizeVolume
         .collectAsStateWithLifecycle(initialValue = false)
+    val playOverOtherMedia by appContainer.userPreferencesDataStore.playOverOtherMedia
+        .collectAsStateWithLifecycle(initialValue = false)
+    val isDevOptionsUnlocked by appContainer.userPreferencesDataStore.developerOptionsUnlocked
+        .collectAsStateWithLifecycle(initialValue = false)
+    val isPerfHudEnabled by appContainer.userPreferencesDataStore.perfHudEnabled
+        .collectAsStateWithLifecycle(initialValue = false)
 
     val isEqEnabled by appContainer.audioPlayer.equalizerManager.isEnabled
         .collectAsStateWithLifecycle()
@@ -132,9 +138,15 @@ fun SettingsScreen(navController: NavController) {
     var showEqualizer by remember { mutableStateOf(false) }
     var showEditNameDialog by remember { mutableStateOf(false) }
     var isScanningMedia by remember { mutableStateOf(false) }
+    var versionTapCount by remember { mutableIntStateOf(0) }
+    var lastVersionTapMs by remember { mutableStateOf(0L) }
 
     val scanCompleteMsg = stringResource(R.string.settings_scan_complete)
     val scanFailedMsg = stringResource(R.string.settings_scan_failed)
+    val devUnlockedMsg = stringResource(R.string.settings_dev_unlocked)
+    val devAlreadyUnlockedMsg = stringResource(R.string.settings_dev_already_unlocked)
+    val devHiddenMsg = stringResource(R.string.settings_dev_hidden)
+    val devOneStepMsg = stringResource(R.string.settings_dev_one_step_remaining)
     val haptics = LocalSonnetHaptics.current
     val reducedMotion = LocalMotionSettings.current.reducedMotion
 
@@ -430,6 +442,20 @@ fun SettingsScreen(navController: NavController) {
                             },
                             modifier = Modifier.testTag("settings_normalize_switch")
                         )
+
+                        SettingsInsetDivider()
+
+                        // Play over other media (bypass exclusive audio focus)
+                        SettingsSwitchRow(
+                            icon = SonnetIcons.Waveform,
+                            title = stringResource(R.string.settings_play_over_media_title),
+                            subtitle = stringResource(R.string.settings_play_over_media_subtitle),
+                            checked = playOverOtherMedia,
+                            onCheckedChange = { checked ->
+                                appContainer.audioPlayer.setPlayOverOtherMedia(checked)
+                            },
+                            modifier = Modifier.testTag("settings_play_over_media_switch")
+                        )
                     }
                 }
 
@@ -519,6 +545,78 @@ fun SettingsScreen(navController: NavController) {
                     }
                 }
 
+                // Developer Options (unlocked by tapping version 7 times)
+                if (isDevOptionsUnlocked) {
+                    item(key = "developer_options_section") {
+                        SettingsSectionHeader(title = stringResource(R.string.settings_section_developer))
+                        SettingsGroupCard {
+                            SettingsSwitchRow(
+                                icon = SonnetIcons.ChartBar,
+                                title = stringResource(R.string.settings_perf_hud_title),
+                                subtitle = stringResource(R.string.settings_perf_hud_subtitle),
+                                checked = isPerfHudEnabled,
+                                onCheckedChange = { checked ->
+                                    coroutineScope.launch {
+                                        appContainer.userPreferencesDataStore.setPerfHudEnabled(checked)
+                                    }
+                                },
+                                modifier = Modifier.testTag("settings_perf_hud_switch")
+                            )
+
+                            SettingsInsetDivider()
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 60.dp)
+                                    .sonnetClickable(
+                                        scaleDown = 0.98f,
+                                        hapticType = SonnetHapticType.TAP,
+                                        role = Role.Button
+                                    ) {
+                                        versionTapCount = 0
+                                        coroutineScope.launch {
+                                            appContainer.userPreferencesDataStore.setDeveloperOptionsUnlocked(false)
+                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                            snackbarHostState.showSnackbar(devHiddenMsg)
+                                        }
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                                    .testTag("settings_hide_dev_options_row"),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier.size(24.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = SonnetIcons.Close,
+                                        contentDescription = null,
+                                        tint = TextSecondary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.width(14.dp))
+
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.settings_hide_dev_options_title),
+                                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        color = TextPrimary
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = stringResource(R.string.settings_hide_dev_options_subtitle),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = TextSecondary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // About
                 item {
                     SettingsSectionHeader(title = stringResource(R.string.settings_section_about))
@@ -527,7 +625,45 @@ fun SettingsScreen(navController: NavController) {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 60.dp)
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                .sonnetClickable(
+                                    scaleDown = 0.98f,
+                                    hapticType = SonnetHapticType.TAP,
+                                    role = Role.Button
+                                ) {
+                                    if (isDevOptionsUnlocked) {
+                                        coroutineScope.launch {
+                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                            snackbarHostState.showSnackbar(devAlreadyUnlockedMsg)
+                                        }
+                                        return@sonnetClickable
+                                    }
+                                    val nowMs = System.currentTimeMillis()
+                                    val nextCount = if (nowMs - lastVersionTapMs > 3_000L) 1 else versionTapCount + 1
+                                    lastVersionTapMs = nowMs
+                                    versionTapCount = nextCount
+                                    val remaining = (7 - nextCount).coerceAtLeast(0)
+                                    if (remaining == 0) {
+                                        versionTapCount = 0
+                                        haptics.confirm()
+                                        coroutineScope.launch {
+                                            appContainer.userPreferencesDataStore.setDeveloperOptionsUnlocked(true)
+                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                            snackbarHostState.showSnackbar(devUnlockedMsg)
+                                        }
+                                    } else if (remaining <= 4) {
+                                        val msg = if (remaining == 1) {
+                                            devOneStepMsg
+                                        } else {
+                                            context.getString(R.string.settings_dev_steps_remaining, remaining)
+                                        }
+                                        coroutineScope.launch {
+                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                            snackbarHostState.showSnackbar(msg)
+                                        }
+                                    }
+                                }
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                .testTag("settings_version_row"),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
