@@ -19,7 +19,7 @@ class AlbumDetailViewModel(
 
     val albumTracks: StateFlow<List<Track>> = getAllTracksUseCase()
         .map { tracks ->
-            tracks.filter { it.album.equals(albumTitle, ignoreCase = true) }
+            com.example.domain.model.resolveAlbumTracks(albumTitle, tracks)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 

@@ -152,6 +152,7 @@ class AudioPlayer(
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var focusRequest: AudioFocusRequest? = null
     private var playOnFocusGain = false
+    private var isAudioDucked = false
 
     private val _playOverOtherMedia = MutableStateFlow(false)
     val playOverOtherMedia: StateFlow<Boolean> = _playOverOtherMedia.asStateFlow()
@@ -162,17 +163,36 @@ class AudioPlayer(
             when (focusChange) {
                 AudioManager.AUDIOFOCUS_LOSS -> {
                     playOnFocusGain = false
+                    isAudioDucked = false
                     pause()
                 }
-                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
-                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                    playOnFocusGain = player.isPlaying
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                    playOnFocusGain = playOnFocusGain ||
+                        player.playWhenReady ||
+                        fadeController.isSwitchingTracks.value
+                    isAudioDucked = false
                     pause()
+                }
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                    if (player.isPlaying && !fadeController.isTransitioning.value) {
+                        isAudioDucked = true
+                        player.volume = 0.25f
+                    }
                 }
                 AudioManager.AUDIOFOCUS_GAIN -> {
+                    if (isAudioDucked) {
+                        isAudioDucked = false
+                        if (!fadeController.isTransitioning.value) {
+                            player.volume = 1.0f
+                        }
+                    }
                     if (playOnFocusGain) {
                         playOnFocusGain = false
-                        play()
+                        if (player.playbackState == Player.STATE_ENDED) {
+                            skipToNext(useTransition = false)
+                        } else {
+                            play()
+                        }
                     }
                 }
             }
@@ -280,13 +300,17 @@ class AudioPlayer(
         scope.launch {
             try {
                 val savedShuffle = userPreferencesDataStore.shuffleMode.first()
-                queueManager.setShuffleMode(savedShuffle)
-                player.shuffleModeEnabled = savedShuffle
+                if (!userSetShuffleMode) {
+                    queueManager.setShuffleMode(savedShuffle)
+                    player.shuffleModeEnabled = savedShuffle
+                }
 
                 val savedRepeat = userPreferencesDataStore.repeatMode.first()
-                queueManager.setRepeatMode(savedRepeat)
-                player.repeatMode = resolveExoPlayerRepeatMode(savedRepeat)
-                onRepeatModeChanged?.invoke(queueManager.repeatMode.value)
+                if (!userSetRepeatMode) {
+                    queueManager.setRepeatMode(savedRepeat)
+                    player.repeatMode = resolveExoPlayerRepeatMode(savedRepeat)
+                    onRepeatModeChanged?.invoke(queueManager.repeatMode.value)
+                }
 
                 val savedCrossfade = userPreferencesDataStore.crossfadeEnabled.first()
                 _crossfadeEnabled.value = savedCrossfade
@@ -415,7 +439,7 @@ class AudioPlayer(
                 if (playbackState == Player.STATE_ENDED) {
                     flushListeningSession(forceCompleted = true)
                     spectrumProcessor.resetSpectrum()
-                    if (!fadeController.isTransitioning.value) {
+                    if (!fadeController.isSwitchingTracks.value) {
                         skipToNext(useTransition = true)
                     }
                 }
@@ -561,7 +585,11 @@ class AudioPlayer(
     }
 
     fun playTrack(track: Track) {
-        queueManager.setCurrentTrack(track)
+        if (queueManager.playlist.value.isEmpty()) {
+            queueManager.setPlaylist(listOf(track), 0)
+        } else {
+            queueManager.setCurrentTrack(track)
+        }
         loadAndStart(track, applyFadeIn = _crossfadeEnabled.value)
     }
 
@@ -620,7 +648,11 @@ class AudioPlayer(
             return
         }
         fadeController.cancelAndRestore()
+        isAudioDucked = false
         if (requestAudioFocus()) {
+            if (player.playbackState == Player.STATE_ENDED) {
+                player.seekToDefaultPosition()
+            }
             player.play()
             startPlaybackService()
         }
@@ -640,7 +672,11 @@ class AudioPlayer(
         }
     }
 
+    private var userSetShuffleMode = false
+    private var userSetRepeatMode = false
+
     fun setShuffleMode(enabled: Boolean) {
+        userSetShuffleMode = true
         queueManager.setShuffleMode(enabled)
         player.shuffleModeEnabled = enabled
         scope.launch {
@@ -653,6 +689,7 @@ class AudioPlayer(
     }
 
     fun toggleShuffle() {
+        userSetShuffleMode = true
         val newShuffle = queueManager.toggleShuffle()
         player.shuffleModeEnabled = newShuffle
         scope.launch {
@@ -668,6 +705,7 @@ class AudioPlayer(
     var onPlayPauseStateChanged: ((Boolean) -> Unit)? = null
 
     fun setRepeatMode(mode: Int) {
+        userSetRepeatMode = true
         queueManager.setRepeatMode(mode)
         val syncedMode = queueManager.repeatMode.value
         player.repeatMode = resolveExoPlayerRepeatMode(syncedMode)
@@ -682,6 +720,7 @@ class AudioPlayer(
     }
 
     fun toggleRepeat() {
+        userSetRepeatMode = true
         val nextMode = queueManager.toggleRepeat()
         player.repeatMode = resolveExoPlayerRepeatMode(nextMode)
         onRepeatModeChanged?.invoke(nextMode)
@@ -695,7 +734,7 @@ class AudioPlayer(
     }
 
     fun skipToNext(useTransition: Boolean = true) {
-        val nextTrack = queueManager.getNextTrack(_currentTrack.value) ?: return
+        val nextTrack = queueManager.getNextTrack(_currentTrack.value) ?: _currentTrack.value ?: return
 
         if (useTransition && _crossfadeEnabled.value && player.isPlaying) {
             val transitionMs = (_crossfadeDurationSeconds.value * 1000L).coerceIn(400L, 12000L)
@@ -738,7 +777,9 @@ class AudioPlayer(
                 }
 
                 // Check for smooth end-of-track fade transition into next track
+                // (Skip for REPEAT_MODE_ONE so ExoPlayer loops the single track natively without interruption)
                 if (_crossfadeEnabled.value &&
+                    queueManager.repeatMode.value != Player.REPEAT_MODE_ONE &&
                     !fadeController.isTransitioning.value &&
                     player.isPlaying &&
                     dur > 4000L
@@ -835,9 +876,15 @@ class AudioPlayer(
 }
 
 /**
- * AudioPlayer loads one MediaItem at a time into ExoPlayer and delegates ordering/looping to
- * QueueManager on [Player.STATE_ENDED]. Setting ExoPlayer's own repeatMode to REPEAT_MODE_ALL
- * causes ExoPlayer to loop its single loaded MediaItem forever instead of emitting STATE_ENDED.
+ * AudioPlayer loads one MediaItem at a time into ExoPlayer.
+ * - For [Player.REPEAT_MODE_ONE], delegate directly to ExoPlayer's native repeat-one so single-track
+ *   looping is gapless and can never stop at [Player.STATE_ENDED] during background playback or fades.
+ * - For [Player.REPEAT_MODE_ALL] (or anything else), keep ExoPlayer at [Player.REPEAT_MODE_OFF] so
+ *   [Player.STATE_ENDED] fires and [QueueManager] advances through the full queue.
  */
-@Suppress("UNUSED_PARAMETER")
-internal fun resolveExoPlayerRepeatMode(queueRepeatMode: Int): Int = Player.REPEAT_MODE_OFF
+internal fun resolveExoPlayerRepeatMode(queueRepeatMode: Int): Int =
+    if (queueRepeatMode == Player.REPEAT_MODE_ONE) {
+        Player.REPEAT_MODE_ONE
+    } else {
+        Player.REPEAT_MODE_OFF
+    }

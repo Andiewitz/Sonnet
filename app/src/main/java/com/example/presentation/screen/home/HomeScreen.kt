@@ -48,13 +48,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
+import com.example.R
 import com.example.SonnetApplication
+import com.example.domain.model.ALL_SONGS_PLAYLIST_ID
+import com.example.domain.model.ALL_SONGS_TITLE
 import com.example.domain.model.Playlist
 import com.example.domain.model.Track
 import com.example.presentation.component.AddToPlaylistDialog
@@ -75,6 +84,7 @@ import com.example.presentation.theme.LiquidGlassIconButton
 import com.example.presentation.theme.LocalMotionSettings
 import com.example.presentation.theme.LocalSonnetHaptics
 import com.example.presentation.theme.MonoTextStyle
+import com.example.presentation.theme.PillShape
 import com.example.presentation.theme.Radius2
 import com.example.presentation.theme.Radius3
 import com.example.presentation.theme.SeparatorColor
@@ -98,6 +108,7 @@ fun HomeScreen(navController: NavController) {
     val appContainer = (context.applicationContext as SonnetApplication).container
     val viewModel: HomeViewModel = viewModel(
         factory = HomeViewModel.provideFactory(
+            appContainer.getAllTracksUseCase,
             appContainer.getPlaylistsUseCase,
             appContainer.getLeastPlayedTracksUseCase,
             appContainer.getRecentTracksUseCase,
@@ -109,6 +120,8 @@ fun HomeScreen(navController: NavController) {
     val haptics = LocalSonnetHaptics.current
     val reducedMotion = LocalMotionSettings.current.reducedMotion
 
+    val isLoaded by viewModel.isLoaded.collectAsStateWithLifecycle()
+    val showFirstPlayPrompt by viewModel.showFirstPlayPrompt.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val recentTracks by viewModel.recentTracks.collectAsStateWithLifecycle()
     val mostPlayedTracks by viewModel.mostPlayedTracks.collectAsStateWithLifecycle()
@@ -126,7 +139,7 @@ fun HomeScreen(navController: NavController) {
         containerColor = BgPrimary,
         contentWindowInsets = WindowInsets(0.dp)
     ) { padding ->
-        val hasSkeletons = playlists.isEmpty() || recentTracks.isEmpty() || mostPlayedTracks.isEmpty()
+        val hasSkeletons = !isLoaded && (playlists.isEmpty() || recentTracks.isEmpty() || mostPlayedTracks.isEmpty())
         ProvideShimmer(enabled = hasSkeletons) {
             Box(
                 modifier = Modifier
@@ -229,6 +242,76 @@ fun HomeScreen(navController: NavController) {
                         }
                     }
 
+                    if (showFirstPlayPrompt) {
+                        item(key = "home_first_play_prompt") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .fillParentMaxHeight(0.74f)
+                                    .padding(horizontal = 32.dp),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Icon(
+                                    imageVector = SonnetIcons.MusicNote,
+                                    contentDescription = null,
+                                    tint = TextSecondary,
+                                    modifier = Modifier.size(96.dp)
+                                )
+                                Spacer(modifier = Modifier.height(24.dp))
+                                Text(
+                                    text = stringResource(R.string.home_play_first_song),
+                                    color = TextPrimary,
+                                    style = MaterialTheme.typography.headlineLarge.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = (-0.5).sp
+                                    ),
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.testTag("home_play_first_song_text")
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Text(
+                                    text = stringResource(R.string.home_play_first_song_subtitle),
+                                    color = TextSecondary,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.widthIn(max = 280.dp)
+                                )
+                                Spacer(modifier = Modifier.height(28.dp))
+                                Button(
+                                    onClick = {
+                                        haptics.perform(SonnetHapticType.TAP)
+                                        navController.navigate(
+                                            "playlist/$ALL_SONGS_PLAYLIST_ID?name=${Uri.encode(ALL_SONGS_TITLE)}"
+                                        )
+                                    },
+                                    shape = PillShape,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = TextPrimary,
+                                        contentColor = BgPrimary
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 52.dp)
+                                        .testTag("home_play_first_song_button")
+                                ) {
+                                    Icon(
+                                        imageVector = SonnetIcons.PlayFilled,
+                                        contentDescription = null,
+                                        tint = BgPrimary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = stringResource(R.string.home_all_songs_button),
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    } else {
                     // Curated Shelf: your top playlists (Skeleton dissolve + staggered reveal)
                     item {
                         Spacer(modifier = Modifier.height(12.dp))
@@ -285,7 +368,7 @@ fun HomeScreen(navController: NavController) {
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                         )
                     }
-                    if (recentTracks.isEmpty()) {
+                    if (!isLoaded && recentTracks.isEmpty()) {
                         val skeletonChunks = listOf(listOf(1, 2), listOf(3, 4), listOf(5, 6))
                         itemsIndexed(skeletonChunks, key = { _, chunk -> chunk.first() }) { _, chunk ->
                             Row(
@@ -339,7 +422,7 @@ fun HomeScreen(navController: NavController) {
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                         )
                     }
-                    if (mostPlayedTracks.isEmpty()) {
+                    if (!isLoaded && mostPlayedTracks.isEmpty()) {
                         items(5) {
                             TrackItemSkeleton()
                         }
@@ -369,6 +452,7 @@ fun HomeScreen(navController: NavController) {
                         }
                     }
                     item { Spacer(modifier = Modifier.height(16.dp)) }
+                    }
                 }
             }
         }

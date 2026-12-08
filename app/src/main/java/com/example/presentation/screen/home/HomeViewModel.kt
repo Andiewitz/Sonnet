@@ -5,6 +5,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.domain.model.Playlist
 import com.example.domain.model.Track
+import com.example.domain.model.buildAllSongsPlaylist
+import com.example.domain.model.shouldShowHomeFirstPlayPrompt
+import com.example.domain.usecase.GetAllTracksUseCase
 import com.example.domain.usecase.GetLeastPlayedTracksUseCase
 import com.example.domain.usecase.GetMostPlayedTracksUseCase
 import com.example.domain.usecase.GetPlaylistsUseCase
@@ -12,10 +15,12 @@ import com.example.domain.usecase.GetRecentTracksUseCase
 import com.example.player.AudioPlayer
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 
 class HomeViewModel(
+    getAllTracksUseCase: GetAllTracksUseCase,
     getPlaylistsUseCase: GetPlaylistsUseCase,
     getLeastPlayedTracksUseCase: GetLeastPlayedTracksUseCase,
     getRecentTracksUseCase: GetRecentTracksUseCase,
@@ -47,17 +52,47 @@ class HomeViewModel(
         }
     }
 
-    val playlists: StateFlow<List<Playlist>> = getPlaylistsUseCase()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(1000), emptyList())
+    private val rawRecentTracks: StateFlow<List<Track>?> = getRecentTracksUseCase()
+        .map<List<Track>, List<Track>?> { it }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(1000), null)
+
+    private val rawMostPlayedTracks: StateFlow<List<Track>?> = getMostPlayedTracksUseCase()
+        .map<List<Track>, List<Track>?> { it }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(1000), null)
+
+    val isLoaded: StateFlow<Boolean> = combine(rawRecentTracks, rawMostPlayedTracks) { recent, top ->
+        recent != null && top != null
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(1000), false)
+
+    val playlists: StateFlow<List<Playlist>> = combine(
+        getAllTracksUseCase(),
+        getPlaylistsUseCase()
+    ) { allTracks, userPlaylists ->
+        listOf(buildAllSongsPlaylist(allTracks)) + userPlaylists
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(1000), emptyList())
 
     val recommendedTracks: StateFlow<List<Track>> = getLeastPlayedTracksUseCase()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(1000), emptyList())
 
-    val recentTracks: StateFlow<List<Track>> = getRecentTracksUseCase()
+    val recentTracks: StateFlow<List<Track>> = rawRecentTracks
+        .map { it.orEmpty() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(1000), emptyList())
-        
-    val mostPlayedTracks: StateFlow<List<Track>> = getMostPlayedTracksUseCase()
+
+    val mostPlayedTracks: StateFlow<List<Track>> = rawMostPlayedTracks
+        .map { it.orEmpty() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(1000), emptyList())
+
+    val showFirstPlayPrompt: StateFlow<Boolean> = combine(
+        isLoaded,
+        recentTracks,
+        mostPlayedTracks
+    ) { loaded, recent, top ->
+        shouldShowHomeFirstPlayPrompt(
+            isLoaded = loaded,
+            recentTracksCount = recent.size,
+            mostPlayedTracksCount = top.size
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(1000), false)
 
     val currentTrack = audioPlayer.currentTrack
     val isPlaying = audioPlayer.isPlaying
@@ -65,6 +100,7 @@ class HomeViewModel(
 
     companion object {
         fun provideFactory(
+            getAllTracksUseCase: GetAllTracksUseCase,
             getPlaylistsUseCase: GetPlaylistsUseCase,
             getLeastPlayedTracksUseCase: GetLeastPlayedTracksUseCase,
             getRecentTracksUseCase: GetRecentTracksUseCase,
@@ -74,6 +110,7 @@ class HomeViewModel(
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 return HomeViewModel(
+                    getAllTracksUseCase,
                     getPlaylistsUseCase,
                     getLeastPlayedTracksUseCase,
                     getRecentTracksUseCase,

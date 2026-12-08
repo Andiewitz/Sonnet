@@ -168,11 +168,10 @@ class QueueManager(
 
     fun peekNextTrack(currentTrack: Track?): Track? {
         val list = _playlist.value
-        if (list.isEmpty()) return null
-
         if (_repeatMode.value == Player.REPEAT_MODE_ONE) {
             return currentTrack ?: list.getOrNull(currentTrackIndex)
         }
+        if (list.isEmpty()) return null
 
         val currentIdx = resolveCurrentIndex(list, currentTrack)
         if (currentIdx == -1) return list.firstOrNull()
@@ -201,11 +200,10 @@ class QueueManager(
 
     fun getNextTrack(currentTrack: Track?): Track? {
         val list = _playlist.value
-        if (list.isEmpty()) return null
-
         if (_repeatMode.value == Player.REPEAT_MODE_ONE) {
             return currentTrack ?: list.getOrNull(currentTrackIndex)
         }
+        if (list.isEmpty()) return null
 
         val currentIdx = resolveCurrentIndex(list, currentTrack)
         if (currentIdx == -1) return list.firstOrNull()

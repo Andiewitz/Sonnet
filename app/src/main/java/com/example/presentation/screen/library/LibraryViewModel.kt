@@ -68,19 +68,12 @@ class LibraryViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(1000), emptyList())
 
     val allPlaylists: StateFlow<List<Playlist>> = combine(tracks, userPlaylists) { trackList, playlistList ->
-        listOf(
-            Playlist(
-                id = -1L,
-                name = "All Songs",
-                trackCount = trackList.size,
-                artworkUris = trackList.asSequence().mapNotNull { it.albumArtUri }.take(4).toList()
-            )
-        ) + playlistList
+        listOf(com.example.domain.model.buildAllSongsPlaylist(trackList)) + playlistList
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(1000), emptyList())
 
     val allAlbums: StateFlow<List<Album>> = tracks.map { trackList ->
-        trackList.groupBy { it.album }
+        val groupedAlbums = trackList.groupBy { it.album }
             .map { (albumTitle, albumTracks) ->
                 Album(
                     title = albumTitle,
@@ -91,6 +84,7 @@ class LibraryViewModel(
                 )
             }
             .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+        listOf(com.example.domain.model.buildAllSongsAlbum(trackList)) + groupedAlbums
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(1000), emptyList())
 
@@ -125,6 +119,7 @@ class LibraryViewModel(
     val recentlyAddedItems: StateFlow<List<RecentlyAddedItem>> =
         combine(allAlbums, userPlaylists) { albums, playlists ->
             val recentAlbums = albums
+                .filterNot { com.example.domain.model.isAllSongsAlbumTitle(it.title) }
                 .map { album ->
                     RecentlyAddedItem.AlbumItem(
                         album = album,

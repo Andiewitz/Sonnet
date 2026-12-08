@@ -3,11 +3,19 @@
 All notable changes to Sonnet are documented here, ordered newest first.
 See [VERSIONING.md](VERSIONING.md) for version naming rules.
 
+## [1.1.0] - 2026-12-08
+
+### Added
+- Borderless **"Play your first song"** empty state directly on the Home background with an **All Songs** button until your first play, replacing indefinite loading skeletons.
+- Mandatory **All Songs** entry pinned across both Playlists (Home and Library) and Albums (Library and Album Detail).
+
 ## [1.0.1] - 2026-12-07
 
 ### Fixed
 - Notification play and pause button staying stuck on one icon instead of reflecting live playback state.
+- Notification button lag caused by repeated artwork/palette work, duplicate refresh dispatches, and crossfade delays on notification skips.
 - Repeat all (`REPEAT_MODE_ALL`) looping only the current track instead of advancing through and looping the entire queue.
+- Tracks occasionally stopping instead of looping due to `REPEAT_MODE_ONE` relying on `STATE_ENDED`, crossfade fade-in swallowing `STATE_ENDED`, empty-queue lookup running before repeat-one, transient notification audio-focus pauses, and a first-boot preference restore race.
 
 ### Added
 - **What's new?** row in Settings (`About`) linking to a dedicated **Patch Notes** page.

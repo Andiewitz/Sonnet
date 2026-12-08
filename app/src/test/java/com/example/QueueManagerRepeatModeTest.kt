@@ -22,9 +22,9 @@ class QueueManagerRepeatModeTest {
         }
 
     @Test
-    fun `exoPlayer internal repeat mode always stays OFF so single-item timelines fire STATE_ENDED`() {
+    fun `exoPlayer internal repeat mode uses native REPEAT_MODE_ONE and OFF for REPEAT_MODE_ALL`() {
         assertEquals(Player.REPEAT_MODE_OFF, resolveExoPlayerRepeatMode(Player.REPEAT_MODE_ALL))
-        assertEquals(Player.REPEAT_MODE_OFF, resolveExoPlayerRepeatMode(Player.REPEAT_MODE_ONE))
+        assertEquals(Player.REPEAT_MODE_ONE, resolveExoPlayerRepeatMode(Player.REPEAT_MODE_ONE))
         assertEquals(Player.REPEAT_MODE_OFF, resolveExoPlayerRepeatMode(Player.REPEAT_MODE_OFF))
     }
 
@@ -81,6 +81,17 @@ class QueueManagerRepeatModeTest {
 
         assertEquals(tracks[1].id, queue.getNextTrack(tracks[1])?.id)
         assertEquals(tracks[1].id, queue.getNextTrack(tracks[1])?.id)
+    }
+
+    @Test
+    fun `repeat one still returns current track even when queue is empty`() {
+        val solo = sampleTracks(1).first()
+        val queue = QueueManager().apply {
+            setRepeatMode(Player.REPEAT_MODE_ONE)
+        }
+
+        assertEquals(solo.id, queue.peekNextTrack(solo)?.id)
+        assertEquals(solo.id, queue.getNextTrack(solo)?.id)
     }
 
     @Test

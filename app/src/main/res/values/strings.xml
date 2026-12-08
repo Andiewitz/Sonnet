@@ -145,4 +145,8 @@
     <string name="insights_hourly_title">Listening by Hour</string>
     <string name="insights_top_artists">Top Artists</string>
     <string name="insights_top_tracks">Top Tracks</string>
+
+    <string name="home_play_first_song">Your music is ready</string>
+    <string name="home_play_first_song_subtitle">Play your first track to fill this page with recents and top picks.</string>
+    <string name="home_all_songs_button">Browse All Songs</string>
 </resources>

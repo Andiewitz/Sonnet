@@ -32,6 +32,9 @@ class FadeController(
     private val _isTransitioning = MutableStateFlow(false)
     val isTransitioning: StateFlow<Boolean> = _isTransitioning.asStateFlow()
 
+    private val _isSwitchingTracks = MutableStateFlow(false)
+    val isSwitchingTracks: StateFlow<Boolean> = _isSwitchingTracks.asStateFlow()
+
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
     /**
@@ -66,6 +69,7 @@ class FadeController(
         activeJob = null
         safeSetVolume(1.0f)
         _isTransitioning.value = false
+        _isSwitchingTracks.value = false
     }
 
     /**
@@ -127,6 +131,7 @@ class FadeController(
         val halfDuration = safeTotal / 2L
 
         _isTransitioning.value = true
+        _isSwitchingTracks.value = true
 
         activeJob = scope.launch(Dispatchers.Main.immediate) {
             try {
@@ -146,6 +151,7 @@ class FadeController(
 
                 // Phase 2: Switch track in player
                 onSwitch()
+                _isSwitchingTracks.value = false
 
                 // Phase 3: Fade in
                 val fadeInStart = SystemClock.elapsedRealtime()
@@ -167,6 +173,7 @@ class FadeController(
                     if (activeJob == coroutineContext[Job]) {
                         safeSetVolume(1.0f)
                         _isTransitioning.value = false
+                        _isSwitchingTracks.value = false
                         activeJob = null
                     }
                 }

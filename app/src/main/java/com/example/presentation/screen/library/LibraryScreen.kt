@@ -240,7 +240,7 @@ fun LibraryScreen(
             ) { category ->
                 if (category == null) {
                     val tracks by viewModel.tracks.collectAsStateWithLifecycle()
-                    val userPlaylists by viewModel.userPlaylists.collectAsStateWithLifecycle()
+                    val userPlaylists by viewModel.allPlaylists.collectAsStateWithLifecycle()
                     val allAlbums by viewModel.allAlbums.collectAsStateWithLifecycle()
                     val allArtists by viewModel.allArtists.collectAsStateWithLifecycle()
                     val recentlyAddedItems by viewModel.recentlyAddedItems.collectAsStateWithLifecycle()
@@ -613,16 +613,16 @@ private fun LibraryCategoryDrillDown(
 
     // Collect, filter, sort, and chunk ONLY the active category to avoid parallel main-thread work.
     val displayPlaylists: List<Playlist> = if (category == LibraryCategory.PLAYLISTS) {
-        val userPlaylists by viewModel.userPlaylists.collectAsStateWithLifecycle()
-        remember(userPlaylists, trimmedQuery, sortOption) {
-            userPlaylists
+        val allPlaylists by viewModel.allPlaylists.collectAsStateWithLifecycle()
+        remember(allPlaylists, trimmedQuery, sortOption) {
+            val matching = allPlaylists
                 .filter { trimmedQuery.isEmpty() || it.name.contains(trimmedQuery, ignoreCase = true) }
-                .let { list ->
-                    when (sortOption) {
-                        LibrarySortOption.RECENT -> list.sortedByDescending { it.id }
-                        LibrarySortOption.TITLE, LibrarySortOption.ARTIST -> list.sortedBy { it.name.lowercase() }
-                    }
-                }
+            val (pinned, others) = matching.partition { com.example.domain.model.isAllSongsPlaylist(it) }
+            val sortedOthers = when (sortOption) {
+                LibrarySortOption.RECENT -> others.sortedByDescending { it.id }
+                LibrarySortOption.TITLE, LibrarySortOption.ARTIST -> others.sortedBy { it.name.lowercase() }
+            }
+            pinned + sortedOthers
         }
     } else {
         emptyList()
@@ -631,21 +631,20 @@ private fun LibraryCategoryDrillDown(
     val displayAlbums: List<Album> = if (category == LibraryCategory.ALBUMS) {
         val allAlbums by viewModel.allAlbums.collectAsStateWithLifecycle()
         remember(allAlbums, trimmedQuery, sortOption) {
-            allAlbums
-                .filter {
-                    trimmedQuery.isEmpty() ||
-                        it.title.contains(trimmedQuery, ignoreCase = true) ||
-                        it.artist.contains(trimmedQuery, ignoreCase = true)
+            val matching = allAlbums.filter {
+                trimmedQuery.isEmpty() ||
+                    it.title.contains(trimmedQuery, ignoreCase = true) ||
+                    it.artist.contains(trimmedQuery, ignoreCase = true)
+            }
+            val (pinned, others) = matching.partition { com.example.domain.model.isAllSongsAlbumTitle(it.title) }
+            val sortedOthers = when (sortOption) {
+                LibrarySortOption.RECENT -> others.sortedByDescending { alb ->
+                    alb.tracks.maxOfOrNull { it.id } ?: 0L
                 }
-                .let { list ->
-                    when (sortOption) {
-                        LibrarySortOption.RECENT -> list.sortedByDescending { alb ->
-                            alb.tracks.maxOfOrNull { it.id } ?: 0L
-                        }
-                        LibrarySortOption.TITLE -> list.sortedBy { it.title.lowercase() }
-                        LibrarySortOption.ARTIST -> list.sortedBy { it.artist.lowercase() }
-                    }
-                }
+                LibrarySortOption.TITLE -> others.sortedBy { it.title.lowercase() }
+                LibrarySortOption.ARTIST -> others.sortedBy { it.artist.lowercase() }
+            }
+            pinned + sortedOthers
         }
     } else {
         emptyList()
