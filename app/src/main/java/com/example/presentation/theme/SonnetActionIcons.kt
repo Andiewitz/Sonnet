@@ -477,4 +477,18 @@ internal object SonnetActionIcons {
             }
         }
     }
+
+    val Gemini: ImageVector by lazy {
+        buildSonnetIcon("SonnetGemini") {
+            fillPath {
+                // Classic symmetric 4-point concave Gemini star silhouette
+                moveTo(12.0f, 2.0f)
+                curveTo(12.25f, 7.65f, 16.35f, 11.75f, 22.0f, 12.0f)
+                curveTo(16.35f, 12.25f, 12.25f, 16.35f, 12.0f, 22.0f)
+                curveTo(11.75f, 16.35f, 7.65f, 12.25f, 2.0f, 12.0f)
+                curveTo(7.65f, 11.75f, 11.75f, 7.65f, 12.0f, 2.0f)
+                close()
+            }
+        }
+    }
 }

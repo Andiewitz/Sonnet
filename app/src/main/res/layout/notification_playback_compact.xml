@@ -67,8 +67,7 @@
         android:background="?android:attr/selectableItemBackgroundBorderless"
         android:contentDescription="@string/notification_play"
         android:padding="6dp"
-        android:scaleType="fitCenter"
-        android:tint="#FFFFFF" />
+        android:scaleType="fitCenter" />
 
     <ImageButton
         android:id="@+id/notification_btn_next"

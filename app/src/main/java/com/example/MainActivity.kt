@@ -46,6 +46,8 @@ import com.example.presentation.screen.library.LibraryScreen
 import com.example.presentation.screen.nowplaying.NowPlayingScreen
 import com.example.presentation.screen.playlist.PlaylistDetailScreen
 import com.example.presentation.screen.search.SearchScreen
+import com.example.presentation.screen.settings.PatchNotesScreen
+import com.example.presentation.screen.settings.ROUTE_PATCH_NOTES
 import com.example.presentation.screen.settings.SettingsScreen
 import com.example.presentation.theme.AppTheme
 import com.example.presentation.theme.BgPrimary
@@ -362,6 +364,9 @@ class MainActivity : ComponentActivity() {
                         }
                         composable("settings") {
                             SettingsScreen(navController = navController)
+                        }
+                        composable(ROUTE_PATCH_NOTES) {
+                            PatchNotesScreen(navController = navController)
                         }
                         composable("insights") {
                             InsightsScreen(navController = navController)

@@ -630,6 +630,67 @@ fun SettingsScreen(navController: NavController) {
                                     hapticType = SonnetHapticType.TAP,
                                     role = Role.Button
                                 ) {
+                                    navController.navigate(ROUTE_PATCH_NOTES) {
+                                        launchSingleTop = true
+                                    }
+                                }
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                .testTag("settings_whats_new_row"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier.size(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = SonnetIcons.NoteEdit,
+                                    contentDescription = null,
+                                    tint = TextPrimary,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.width(14.dp))
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.settings_whats_new_title),
+                                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    color = TextPrimary
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = stringResource(R.string.settings_whats_new_subtitle),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = TextSecondary
+                                )
+                            }
+
+                            Text(
+                                text = "v${BuildConfig.VERSION_NAME}",
+                                style = MonoTextStyle,
+                                color = TextTertiary
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Icon(
+                                imageVector = SonnetIcons.ChevronRight,
+                                contentDescription = null,
+                                tint = TextTertiary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        SettingsInsetDivider()
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 60.dp)
+                                .sonnetClickable(
+                                    scaleDown = 0.98f,
+                                    hapticType = SonnetHapticType.TAP,
+                                    role = Role.Button
+                                ) {
                                     if (isDevOptionsUnlocked) {
                                         coroutineScope.launch {
                                             snackbarHostState.currentSnackbarData?.dismiss()

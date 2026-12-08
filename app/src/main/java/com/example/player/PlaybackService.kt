@@ -55,16 +55,71 @@ import com.google.common.util.concurrent.ListenableFuture
 class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var observedPlayer: Player? = null
+    private var notificationProvider: ProminentArtworkNotificationProvider? = null
     private var bitmapExecutor: ExecutorService? = null
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
+    private var lastDispatchedSnapshot: NotificationControlSnapshot? = null
+
+    @OptIn(UnstableApi::class)
+    private fun dispatchNotificationRefreshIfChanged() {
+        val session = mediaSession ?: return
+        val player = session.player
+        if (player.mediaItemCount == 0) {
+            lastDispatchedSnapshot = null
+            return
+        }
+        val snapshot = NotificationControlSnapshot(
+            mediaId = player.currentMediaItem?.mediaId.orEmpty(),
+            showPause = shouldShowPauseNotificationButton(
+                playWhenReady = player.playWhenReady,
+                playbackState = player.playbackState
+            ),
+            shuffleEnabled = player.shuffleModeEnabled,
+            repeatMode = player.repeatMode
+        )
+        if (!shouldDispatchNotificationRefresh(lastDispatchedSnapshot, snapshot)) {
+            return
+        }
+        lastDispatchedSnapshot = snapshot
+        // Single coalesced rebuild via setCustomLayout (forces Media3 to repaint Play/Pause reliably)
+        // plus foreground-state sync without redundant direct NotificationManager.notify() spam.
+        updateCustomLayout(session)
+        onUpdateNotification(session, snapshot.showPause)
+    }
+
+    private val pendingNotificationRefresh = Runnable {
+        dispatchNotificationRefreshIfChanged()
+    }
+
     private val modeListener = object : Player.Listener {
         override fun onRepeatModeChanged(repeatMode: Int) {
-            mediaSession?.let { updateCustomLayout(it) }
+            scheduleNotificationRefresh()
         }
 
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
-            mediaSession?.let { updateCustomLayout(it) }
+            scheduleNotificationRefresh()
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            scheduleNotificationRefresh()
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            scheduleNotificationRefresh()
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            scheduleNotificationRefresh()
+        }
+    }
+
+    private fun scheduleNotificationRefresh(immediate: Boolean = false) {
+        mainHandler.removeCallbacks(pendingNotificationRefresh)
+        if (immediate && Looper.myLooper() == Looper.getMainLooper()) {
+            dispatchNotificationRefreshIfChanged()
+        } else {
+            mainHandler.post(pendingNotificationRefresh)
         }
     }
 
@@ -101,12 +156,12 @@ class PlaybackService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        setMediaNotificationProvider(
-            ProminentArtworkNotificationProvider(
-                serviceContext = this,
-                delegate = SonnetMediaNotificationProvider(this)
-            )
+        val provider = ProminentArtworkNotificationProvider(
+            serviceContext = this,
+            delegate = SonnetMediaNotificationProvider(this)
         )
+        notificationProvider = provider
+        setMediaNotificationProvider(provider)
 
         val sessionExtras = Bundle().apply {
             putBoolean(MediaConstants.EXTRAS_KEY_SLOT_RESERVATION_SEEK_TO_PREV, true)
@@ -146,6 +201,13 @@ class PlaybackService : MediaSessionService() {
             }
         }
 
+        appContainer.audioPlayer.onRepeatModeChanged = {
+            runOnMainThread { scheduleNotificationRefresh() }
+        }
+        appContainer.audioPlayer.onPlayPauseStateChanged = {
+            runOnMainThread { scheduleNotificationRefresh() }
+        }
+
         updateCustomLayout(session)
 
         // Single cold-start notification bootstrap when playback began before service creation.
@@ -162,20 +224,41 @@ class PlaybackService : MediaSessionService() {
     ): AlwaysNavigablePlayer {
         return AlwaysNavigablePlayer(
             player = rawPlayer,
-            onNext = { runOnMainThread { appContainer.audioPlayer.skipToNext() } },
-            onPrevious = { runOnMainThread { appContainer.audioPlayer.skipToPrevious() } },
+            onPlay = {
+                runOnMainThread {
+                    appContainer.audioPlayer.play()
+                    scheduleNotificationRefresh(immediate = true)
+                }
+            },
+            onPause = {
+                runOnMainThread {
+                    appContainer.audioPlayer.pause()
+                    scheduleNotificationRefresh(immediate = true)
+                }
+            },
+            onNext = {
+                runOnMainThread {
+                    appContainer.audioPlayer.skipToNext(useTransition = false)
+                }
+            },
+            onPrevious = {
+                runOnMainThread {
+                    appContainer.audioPlayer.skipToPrevious(useTransition = false)
+                }
+            },
             onSetShuffleMode = { enabled ->
                 runOnMainThread {
                     appContainer.audioPlayer.setShuffleMode(enabled)
-                    mediaSession?.let { updateCustomLayout(it) }
+                    scheduleNotificationRefresh(immediate = true)
                 }
             },
             onSetRepeatMode = { mode ->
                 runOnMainThread {
                     appContainer.audioPlayer.setRepeatMode(mode)
-                    mediaSession?.let { updateCustomLayout(it) }
+                    scheduleNotificationRefresh(immediate = true)
                 }
             },
+            getRepeatModeOverride = { appContainer.audioPlayer.repeatMode.value },
             isSuppressingVolumeEvents = { appContainer.audioPlayer.fadeController.isTransitioning.value }
         )
     }
@@ -259,7 +342,13 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         isRunning = false
-        (application as? SonnetApplication)?.container?.audioPlayer?.onActivePlayerChanged = null
+        mainHandler.removeCallbacks(pendingNotificationRefresh)
+        lastDispatchedSnapshot = null
+        (application as? SonnetApplication)?.container?.audioPlayer?.let { player ->
+            player.onActivePlayerChanged = null
+            player.onRepeatModeChanged = null
+            player.onPlayPauseStateChanged = null
+        }
         observedPlayer?.removeListener(modeListener)
         observedPlayer = null
         mediaSession?.let { session ->
@@ -267,6 +356,7 @@ class PlaybackService : MediaSessionService() {
             session.release()
             mediaSession = null
         }
+        notificationProvider = null
         bitmapExecutor?.shutdownNow()
         bitmapExecutor = null
         super.onDestroy()
@@ -283,6 +373,11 @@ class PlaybackService : MediaSessionService() {
         private val serviceContext: Context,
         private val delegate: SonnetMediaNotificationProvider
     ) : MediaNotification.Provider {
+
+        private val iconBitmapCache = mutableMapOf<Int, Bitmap>()
+        private var cachedArtworkKey: String? = null
+        private var cachedRoundedArt: Bitmap? = null
+        private var cachedDarkBgColor: Int = Color.parseColor("#18181B")
 
         override fun createNotification(
             mediaSession: MediaSession,
@@ -326,14 +421,41 @@ class PlaybackService : MediaSessionService() {
         ): MediaNotification {
             return try {
                 val srcNotification = base.notification
-                val metadata = mediaSession.player.mediaMetadata
+                val livePlayer = mediaSession.player
+                val metadata = livePlayer.mediaMetadata
                 val title = metadata.title?.toString()?.takeIf { it.isNotBlank() }
                     ?: serviceContext.getString(R.string.app_name)
                 val subtitle = delegate.resolveSubtitle(metadata)?.toString().orEmpty()
 
                 val rawBitmap = extractLargeIconBitmap(srcNotification)
-                val roundedArt = rawBitmap?.let { createRoundedSquareBitmap(it, targetSizePx = 288, cornerFraction = 0.14f) }
-                val darkBgColor = extractDarkNotificationTint(rawBitmap)
+                val mediaId = livePlayer.currentMediaItem?.mediaId.orEmpty()
+                val artKey = buildString {
+                    append(mediaId)
+                    append(':')
+                    if (rawBitmap != null && !rawBitmap.isRecycled) {
+                        append(rawBitmap.generationId)
+                        append(':')
+                        append(rawBitmap.width)
+                        append('x')
+                        append(rawBitmap.height)
+                    } else {
+                        append("none")
+                    }
+                }
+                val roundedArt: Bitmap?
+                val darkBgColor: Int
+                if (artKey == cachedArtworkKey && (cachedRoundedArt == null || cachedRoundedArt?.isRecycled == false)) {
+                    roundedArt = cachedRoundedArt
+                    darkBgColor = cachedDarkBgColor
+                } else {
+                    roundedArt = rawBitmap?.let {
+                        createRoundedSquareBitmap(it, targetSizePx = 288, cornerFraction = 0.14f)
+                    }
+                    darkBgColor = extractDarkNotificationTint(rawBitmap)
+                    cachedArtworkKey = artKey
+                    cachedRoundedArt = roundedArt
+                    cachedDarkBgColor = darkBgColor
+                }
 
                 val compactViews = RemoteViews(serviceContext.packageName, R.layout.notification_playback_compact)
                 val expandedViews = RemoteViews(serviceContext.packageName, R.layout.notification_playback_expanded)
@@ -363,15 +485,76 @@ class PlaybackService : MediaSessionService() {
                 val nextAction = actions.firstOrNull { it.title?.toString() == nextLabel }
                 val repeatAction = actions.firstOrNull { it.title?.toString() in repeatLabel }
 
-                bindActionButton(compactViews, R.id.notification_btn_prev, prevAction)
-                bindActionButton(compactViews, R.id.notification_btn_play_pause, playPauseAction)
-                bindActionButton(compactViews, R.id.notification_btn_next, nextAction)
+                val showPause = shouldShowPauseNotificationButton(
+                    playWhenReady = livePlayer.playWhenReady,
+                    playbackState = livePlayer.playbackState
+                )
+                val playPauseIconRes = resolvePlayPauseNotificationIconRes(showPause)
+                val playPauseDesc = serviceContext.getString(
+                    if (showPause) R.string.notification_pause else R.string.notification_play
+                )
+                val shuffleIconRes = if (livePlayer.shuffleModeEnabled) {
+                    R.drawable.ic_shuffle_on
+                } else {
+                    R.drawable.ic_shuffle_off
+                }
+                val repeatIconRes = if (livePlayer.repeatMode == Player.REPEAT_MODE_ONE) {
+                    R.drawable.ic_repeat_one
+                } else {
+                    R.drawable.ic_repeat
+                }
 
-                bindActionButton(expandedViews, R.id.notification_btn_shuffle, shuffleAction)
-                bindActionButton(expandedViews, R.id.notification_btn_prev, prevAction)
-                bindActionButton(expandedViews, R.id.notification_btn_play_pause, playPauseAction)
-                bindActionButton(expandedViews, R.id.notification_btn_next, nextAction)
-                bindActionButton(expandedViews, R.id.notification_btn_repeat, repeatAction)
+                bindActionButton(
+                    views = compactViews,
+                    buttonId = R.id.notification_btn_prev,
+                    action = prevAction,
+                    explicitIconRes = R.drawable.media3_notification_seek_to_previous
+                )
+                bindActionButton(
+                    views = compactViews,
+                    buttonId = R.id.notification_btn_play_pause,
+                    action = playPauseAction,
+                    explicitIconRes = playPauseIconRes,
+                    explicitDescription = playPauseDesc
+                )
+                bindActionButton(
+                    views = compactViews,
+                    buttonId = R.id.notification_btn_next,
+                    action = nextAction,
+                    explicitIconRes = R.drawable.media3_notification_seek_to_next
+                )
+
+                bindActionButton(
+                    views = expandedViews,
+                    buttonId = R.id.notification_btn_shuffle,
+                    action = shuffleAction,
+                    explicitIconRes = shuffleIconRes
+                )
+                bindActionButton(
+                    views = expandedViews,
+                    buttonId = R.id.notification_btn_prev,
+                    action = prevAction,
+                    explicitIconRes = R.drawable.media3_notification_seek_to_previous
+                )
+                bindActionButton(
+                    views = expandedViews,
+                    buttonId = R.id.notification_btn_play_pause,
+                    action = playPauseAction,
+                    explicitIconRes = playPauseIconRes,
+                    explicitDescription = playPauseDesc
+                )
+                bindActionButton(
+                    views = expandedViews,
+                    buttonId = R.id.notification_btn_next,
+                    action = nextAction,
+                    explicitIconRes = R.drawable.media3_notification_seek_to_next
+                )
+                bindActionButton(
+                    views = expandedViews,
+                    buttonId = R.id.notification_btn_repeat,
+                    action = repeatAction,
+                    explicitIconRes = repeatIconRes
+                )
 
                 val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     val channelId = srcNotification.channelId?.takeIf { it.isNotBlank() }
@@ -392,7 +575,7 @@ class PlaybackService : MediaSessionService() {
                     .setContentText(subtitle)
                     .setContentIntent(srcNotification.contentIntent)
                     .setDeleteIntent(srcNotification.deleteIntent)
-                    .setOngoing((srcNotification.flags and Notification.FLAG_ONGOING_EVENT) != 0)
+                    .setOngoing(showPause)
                     .setOnlyAlertOnce(true)
                     .setShowWhen(false)
                     .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -436,21 +619,53 @@ class PlaybackService : MediaSessionService() {
         private fun bindActionButton(
             views: RemoteViews,
             buttonId: Int,
-            action: Notification.Action?
+            action: Notification.Action?,
+            explicitIconRes: Int? = null,
+            explicitDescription: CharSequence? = null
         ) {
             if (action == null) {
                 views.setViewVisibility(buttonId, View.GONE)
                 return
             }
             views.setViewVisibility(buttonId, View.VISIBLE)
-            val icon = action.getIcon()
-            if (icon != null) {
-                views.setImageViewIcon(buttonId, icon)
+            if (explicitIconRes != null) {
+                val bitmap = loadCachedVectorBitmap(explicitIconRes)
+                if (bitmap != null) {
+                    views.setImageViewBitmap(buttonId, bitmap)
+                } else {
+                    views.setImageViewResource(buttonId, explicitIconRes)
+                }
+            } else {
+                val icon = action.getIcon()
+                if (icon != null) {
+                    views.setImageViewIcon(buttonId, icon)
+                }
             }
             views.setOnClickPendingIntent(buttonId, action.actionIntent)
-            val label = action.title
+            val label = explicitDescription ?: action.title
             if (!label.isNullOrBlank()) {
                 views.setContentDescription(buttonId, label)
+            }
+        }
+
+        private fun loadCachedVectorBitmap(resId: Int): Bitmap? {
+            synchronized(iconBitmapCache) {
+                iconBitmapCache[resId]?.takeIf { !it.isRecycled }?.let { return it }
+            }
+            return try {
+                val drawable = androidx.core.content.ContextCompat.getDrawable(serviceContext, resId)
+                    ?: return null
+                val sizePx = 96
+                val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bitmap)
+                drawable.setBounds(0, 0, sizePx, sizePx)
+                drawable.draw(canvas)
+                synchronized(iconBitmapCache) {
+                    iconBitmapCache[resId] = bitmap
+                }
+                bitmap
+            } catch (_: Throwable) {
+                null
             }
         }
 
@@ -544,19 +759,22 @@ class PlaybackService : MediaSessionService() {
 
             // Expanded slot 2 / Compact slot 1: Play / Pause (Sonnet PlayFilled / PauseFilled)
             if (playerCommands.contains(Player.COMMAND_PLAY_PAUSE)) {
+                val liveShowPause = shouldShowPauseNotificationButton(
+                    playWhenReady = session.player.playWhenReady,
+                    playbackState = session.player.playbackState
+                )
                 val playPauseExtras = Bundle().apply {
                     putInt(COMMAND_KEY_COMPACT_VIEW_INDEX, 1)
                 }
                 builder.add(
-                    CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+                    CommandButton.Builder(
+                        if (liveShowPause) CommandButton.ICON_PAUSE else CommandButton.ICON_PLAY
+                    )
                         .setPlayerCommand(Player.COMMAND_PLAY_PAUSE)
-                        .setCustomIconResId(
-                            if (showPauseButton) R.drawable.media3_notification_pause
-                            else R.drawable.media3_notification_play
-                        )
+                        .setCustomIconResId(resolvePlayPauseNotificationIconRes(liveShowPause))
                         .setDisplayName(
                             serviceContext.getString(
-                                if (showPauseButton) R.string.notification_pause
+                                if (liveShowPause) R.string.notification_pause
                                 else R.string.notification_play
                             )
                         )
@@ -632,14 +850,14 @@ class PlaybackService : MediaSessionService() {
                 ACTION_SHUFFLE -> {
                     runOnMainThread {
                         appContainer.audioPlayer.toggleShuffle()
-                        updateCustomLayout(session)
+                        scheduleNotificationRefresh(immediate = true)
                     }
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
                 ACTION_REPEAT -> {
                     runOnMainThread {
                         appContainer.audioPlayer.toggleRepeat()
-                        updateCustomLayout(session)
+                        scheduleNotificationRefresh(immediate = true)
                     }
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
@@ -691,3 +909,30 @@ private fun createRoundedSquareBitmap(
     canvas.drawBitmap(square, Rect(0, 0, square.width, square.height), rectF, paint)
     return output
 }
+
+/**
+ * Determines whether the playback notification should display the Pause icon (true)
+ * or Play icon (false) based on live player state.
+ */
+internal fun shouldShowPauseNotificationButton(
+    playWhenReady: Boolean,
+    playbackState: Int
+): Boolean = playWhenReady &&
+    playbackState != Player.STATE_ENDED &&
+    playbackState != Player.STATE_IDLE
+
+internal fun resolvePlayPauseNotificationIconRes(showPause: Boolean): Int =
+    if (showPause) R.drawable.media3_notification_pause
+    else R.drawable.media3_notification_play
+
+internal data class NotificationControlSnapshot(
+    val mediaId: String,
+    val showPause: Boolean,
+    val shuffleEnabled: Boolean,
+    val repeatMode: Int
+)
+
+internal fun shouldDispatchNotificationRefresh(
+    previous: NotificationControlSnapshot?,
+    current: NotificationControlSnapshot
+): Boolean = previous != current

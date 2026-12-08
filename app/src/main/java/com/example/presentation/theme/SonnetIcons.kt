@@ -404,4 +404,5 @@ object SonnetIcons {
     val Waveform: ImageVector get() = SonnetActionIcons.Waveform
     val NoteEdit: ImageVector get() = SonnetActionIcons.NoteEdit
     val Camera: ImageVector get() = SonnetActionIcons.Camera
+    val Gemini: ImageVector get() = SonnetActionIcons.Gemini
 }

@@ -500,13 +500,12 @@ private fun LibraryHomeContent(
                 ) {
                     LiquidGlassIconButton(
                         onClick = onAiPlaylistClick,
-                        accented = true,
                         modifier = Modifier.testTag("library_ai_playlist_button")
                     ) {
                         Icon(
-                            imageVector = SonnetIcons.Sparkles,
+                            imageVector = SonnetIcons.Gemini,
                             contentDescription = stringResource(R.string.library_ai_playlist),
-                            tint = TintBlue,
+                            tint = TextPrimary,
                             modifier = Modifier.size(19.dp)
                         )
                     }

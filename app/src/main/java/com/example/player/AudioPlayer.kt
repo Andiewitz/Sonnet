@@ -285,7 +285,8 @@ class AudioPlayer(
 
                 val savedRepeat = userPreferencesDataStore.repeatMode.first()
                 queueManager.setRepeatMode(savedRepeat)
-                player.repeatMode = savedRepeat
+                player.repeatMode = resolveExoPlayerRepeatMode(savedRepeat)
+                onRepeatModeChanged?.invoke(queueManager.repeatMode.value)
 
                 val savedCrossfade = userPreferencesDataStore.crossfadeEnabled.first()
                 _crossfadeEnabled.value = savedCrossfade
@@ -395,7 +396,7 @@ class AudioPlayer(
 
     private fun setupPlayer() {
         player.shuffleModeEnabled = queueManager.shuffleModeEnabled.value
-        player.repeatMode = queueManager.repeatMode.value
+        player.repeatMode = resolveExoPlayerRepeatMode(queueManager.repeatMode.value)
 
         player.addAnalyticsListener(object : AnalyticsListener {
             override fun onAudioSessionIdChanged(
@@ -430,6 +431,7 @@ class AudioPlayer(
                         abandonAudioFocus()
                     }
                 }
+                onPlayPauseStateChanged?.invoke(playWhenReady)
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -447,6 +449,7 @@ class AudioPlayer(
                     spectrumProcessor.resetSpectrum()
                     stopProgressTracker()
                 }
+                onPlayPauseStateChanged?.invoke(isPlaying)
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -661,10 +664,14 @@ class AudioPlayer(
         }
     }
 
+    var onRepeatModeChanged: ((Int) -> Unit)? = null
+    var onPlayPauseStateChanged: ((Boolean) -> Unit)? = null
+
     fun setRepeatMode(mode: Int) {
         queueManager.setRepeatMode(mode)
         val syncedMode = queueManager.repeatMode.value
-        player.repeatMode = syncedMode
+        player.repeatMode = resolveExoPlayerRepeatMode(syncedMode)
+        onRepeatModeChanged?.invoke(syncedMode)
         scope.launch {
             try {
                 userPreferencesDataStore.setRepeatMode(syncedMode)
@@ -676,7 +683,8 @@ class AudioPlayer(
 
     fun toggleRepeat() {
         val nextMode = queueManager.toggleRepeat()
-        player.repeatMode = nextMode
+        player.repeatMode = resolveExoPlayerRepeatMode(nextMode)
+        onRepeatModeChanged?.invoke(nextMode)
         scope.launch {
             try {
                 userPreferencesDataStore.setRepeatMode(nextMode)
@@ -699,13 +707,13 @@ class AudioPlayer(
         }
     }
 
-    fun skipToPrevious() {
+    fun skipToPrevious(useTransition: Boolean = true) {
         if (player.currentPosition > 3000L) {
             seekTo(0L)
             return
         }
         val prevTrack = queueManager.getPreviousTrack(_currentTrack.value) ?: return
-        loadAndStart(prevTrack, applyFadeIn = _crossfadeEnabled.value)
+        loadAndStart(prevTrack, applyFadeIn = useTransition && _crossfadeEnabled.value)
     }
 
     fun seekTo(positionMs: Long) {
@@ -825,3 +833,11 @@ class AudioPlayer(
         abandonAudioFocus()
     }
 }
+
+/**
+ * AudioPlayer loads one MediaItem at a time into ExoPlayer and delegates ordering/looping to
+ * QueueManager on [Player.STATE_ENDED]. Setting ExoPlayer's own repeatMode to REPEAT_MODE_ALL
+ * causes ExoPlayer to loop its single loaded MediaItem forever instead of emitting STATE_ENDED.
+ */
+@Suppress("UNUSED_PARAMETER")
+internal fun resolveExoPlayerRepeatMode(queueRepeatMode: Int): Int = Player.REPEAT_MODE_OFF

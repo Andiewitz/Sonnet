@@ -6,10 +6,13 @@ import java.util.IdentityHashMap
 
 class AlwaysNavigablePlayer(
     player: Player,
+    private val onPlay: (() -> Unit)? = null,
+    private val onPause: (() -> Unit)? = null,
     private val onNext: (() -> Unit)? = null,
     private val onPrevious: (() -> Unit)? = null,
     private val onSetShuffleMode: ((Boolean) -> Unit)? = null,
     private val onSetRepeatMode: ((Int) -> Unit)? = null,
+    private val getRepeatModeOverride: (() -> Int)? = null,
     private val isSuppressingVolumeEvents: () -> Boolean = { false }
 ) : ForwardingPlayer(player) {
 
@@ -58,6 +61,22 @@ class AlwaysNavigablePlayer(
         super.removeListener(wrapper ?: listener)
     }
 
+    override fun play() {
+        if (onPlay != null) {
+            onPlay.invoke()
+        } else {
+            super.play()
+        }
+    }
+
+    override fun pause() {
+        if (onPause != null) {
+            onPause.invoke()
+        } else {
+            super.pause()
+        }
+    }
+
     override fun hasNextMediaItem(): Boolean = true
 
     override fun hasPreviousMediaItem(): Boolean = true
@@ -100,6 +119,10 @@ class AlwaysNavigablePlayer(
         } else {
             super.setShuffleModeEnabled(shuffleModeEnabled)
         }
+    }
+
+    override fun getRepeatMode(): Int {
+        return getRepeatModeOverride?.invoke() ?: super.getRepeatMode()
     }
 
     override fun setRepeatMode(repeatMode: Int) {

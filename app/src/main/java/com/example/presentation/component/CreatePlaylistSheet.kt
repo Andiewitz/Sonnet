@@ -574,40 +574,7 @@ fun PlaylistEditorModal(
                         }
                     }
 
-                    // Contextual action pills when a custom photo or preset is active
-                    Box(
-                        modifier = Modifier
-                            .height(42.dp)
-                            .padding(top = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = selectedCover !is DraftPlaylistCover.Auto,
-                            enter = fadeIn(tween(180)),
-                            exit = fadeOut(tween(140))
-                        ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                CoverMicroPill(
-                                    label = stringResource(R.string.library_create_playlist_change_photo),
-                                    onClick = ::openPhotoPicker,
-                                    testTag = "library_create_playlist_change_photo"
-                                )
-                                CoverMicroPill(
-                                    label = stringResource(R.string.library_create_playlist_reset_cover),
-                                    onClick = {
-                                        haptics.tap()
-                                        selectedCover = DraftPlaylistCover.Auto
-                                    },
-                                    testTag = "library_create_playlist_reset_cover"
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(22.dp))
 
                     // Curated gradient swatches + Auto collage option
                     LazyRow(
@@ -830,37 +797,6 @@ private fun AutoCoverPlaceholder() {
                 style = Stroke(width = strokePx)
             )
         }
-    }
-}
-
-@Composable
-private fun CoverMicroPill(
-    label: String,
-    onClick: () -> Unit,
-    testTag: String
-) {
-    val interaction = remember { MutableInteractionSource() }
-    Box(
-        modifier = Modifier
-            .sonnetPressScale(interaction, scaleDown = 0.94f)
-            .clip(PillShape)
-            .background(Surface1.copy(alpha = 0.85f))
-            .border(0.75.dp, SeparatorColor, PillShape)
-            .clickable(
-                role = Role.Button,
-                interactionSource = interaction,
-                indication = ripple(color = Color.White),
-                onClick = onClick
-            )
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-            .testTag(testTag),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-            color = TextSecondary
-        )
     }
 }
 

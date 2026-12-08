@@ -52,6 +52,11 @@
     <string name="settings_section_about">About</string>
     <string name="settings_about_app_title">Sonnet</string>
     <string name="settings_about_app_subtitle">Local music player</string>
+    <string name="settings_whats_new_title">What\'s new?</string>
+    <string name="settings_whats_new_subtitle">Patch notes and fixes</string>
+    <string name="patch_notes_title">Patch Notes</string>
+    <string name="patch_notes_back_cd">Back</string>
+    <string name="patch_notes_current_meta">Current · %1$s</string>
 
     <string name="library_title">Library</string>
     <string name="library_new_playlist">New playlist</string>
@@ -119,12 +124,16 @@
     <string name="library_cancel_button">Cancel</string>
     <string name="library_ai_playlist">Smart Mood Playlist</string>
 
-    <string name="ai_playlist_title">Smart Mood Playlist</string>
-    <string name="ai_playlist_subtitle">Curated strictly from your local library</string>
-    <string name="ai_playlist_empty_library">Scan your device for songs first so Sonnet can curate a playlist from your library.</string>
+    <string name="ai_playlist_title">Gemini curates\nyour playlist.</string>
+    <string name="ai_playlist_subtitle">Describe a mood, moment, or artist blend—Gemini handpicks a mix straight from your library.</string>
+    <string name="ai_playlist_empty_library">Scan your device for songs first so Gemini can curate a playlist from your library.</string>
     <string name="ai_playlist_prompt_placeholder">Describe a mood, vibe, or moment…</string>
-    <string name="ai_playlist_generate_cta">Curate Playlist</string>
-    <string name="ai_playlist_generating">Curating from library…</string>
+    <string name="ai_playlist_generate_cta">Generate Mix</string>
+    <string name="ai_playlist_regenerate_cta">Regenerate</string>
+    <string name="ai_playlist_generating">Curating…</string>
+    <string name="ai_playlist_clear">Clear</string>
+    <string name="ai_playlist_templates_heading">Templates you can choose from</string>
+    <string name="ai_playlist_templates_hint">Tap a card to load its prompt and customize it</string>
     <string name="ai_playlist_save_and_play">Save &amp; Play</string>
 
     <string name="insights_title">Insights</string>
