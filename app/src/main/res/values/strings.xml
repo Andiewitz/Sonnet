@@ -149,4 +149,24 @@
     <string name="home_play_first_song">Your music is ready</string>
     <string name="home_play_first_song_subtitle">Play your first track to fill this page with recents and top picks.</string>
     <string name="home_all_songs_button">Browse All Songs</string>
+    <string name="home_permission_title">Allow access to your music</string>
+    <string name="home_permission_subtitle">Grant audio permission so Sonnet can index and play songs stored on your device.</string>
+    <string name="home_permission_button">Grant Music Access</string>
+    <string name="home_permission_settings_button">Open App Settings</string>
+    <string name="home_empty_library_title">No music found</string>
+    <string name="home_empty_library_subtitle">Add audio files to your device and scan your library to start listening.</string>
+    <string name="home_scan_library_button">Scan Library</string>
+
+    <string name="playback_error_skipped">Skipped \"%1$s\" — file unavailable</string>
+    <string name="playback_error_stopped">Could not play \"%1$s\"</string>
+
+    <string name="queue_clear_upcoming">Clear</string>
+    <string name="queue_remove_track_cd">Remove %1$s from queue</string>
+
+    <string name="sleep_timer_title">Sleep Timer</string>
+    <string name="sleep_timer_subtitle">Music fades out gently before pausing</string>
+    <string name="sleep_timer_end_of_track">End of current song</string>
+    <string name="sleep_timer_turn_off">Turn Off Timer</string>
+    <string name="sleep_timer_active_minutes">%1$d min</string>
+    <string name="sleep_timer_cd">Sleep Timer</string>
 </resources>

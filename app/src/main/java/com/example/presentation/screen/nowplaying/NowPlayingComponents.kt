@@ -109,6 +109,7 @@ import com.example.presentation.theme.Surface2
 import com.example.presentation.theme.TextPrimary
 import com.example.presentation.theme.TextSecondary
 import com.example.presentation.theme.TintBlue
+import com.example.presentation.theme.appleTopRubberBandOverscroll
 import com.example.presentation.theme.sonnetClickable
 import com.example.presentation.theme.sonnetPressScale
 import kotlinx.coroutines.flow.StateFlow
@@ -558,6 +559,8 @@ internal fun QueuePlayerView(
     onToggleShuffle: () -> Unit,
     onToggleRepeat: () -> Unit,
     onSelectQueueTrack: (Int) -> Unit,
+    onRemoveQueueTrack: (Int) -> Unit,
+    onClearUpcoming: () -> Unit,
     onVerticalDrag: (Float) -> Unit,
     onVerticalDragEnd: () -> Unit,
     onVerticalDragCancel: () -> Unit,
@@ -696,11 +699,49 @@ internal fun QueuePlayerView(
                 color = TextPrimary
             )
             if (queueTracks.isNotEmpty()) {
-                Text(
-                    text = if (queueTracks.size == 1) "1 song" else "${queueTracks.size} songs",
-                    style = MonoTextStyle,
-                    color = TextPrimary.copy(alpha = 0.62f)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = if (queueTracks.size == 1) "1 song" else "${queueTracks.size} songs",
+                        style = MonoTextStyle,
+                        color = TextPrimary.copy(alpha = 0.62f)
+                    )
+                    if (queueTracks.size > 1) {
+                        val clearInteraction = remember { MutableInteractionSource() }
+                        Box(
+                            modifier = Modifier
+                                .size(width = 60.dp, height = 48.dp)
+                                .sonnetPressScale(clearInteraction, scaleDown = 0.92f)
+                                .clip(PillShape)
+                                .clickable(
+                                    interactionSource = clearInteraction,
+                                    indication = ripple(bounded = true),
+                                    onClick = {
+                                        haptics.tap()
+                                        onClearUpcoming()
+                                    }
+                                )
+                                .testTag("queue_clear_upcoming_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(PillShape)
+                                    .background(PlayerPillGlass)
+                                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = androidx.compose.ui.res.stringResource(com.example.R.string.queue_clear_upcoming),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = TextPrimary
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -722,7 +763,8 @@ internal fun QueuePlayerView(
                 state = listState,
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .appleTopRubberBandOverscroll(),
                 contentPadding = PaddingValues(bottom = 8.dp)
             ) {
                 itemsIndexed(
@@ -731,11 +773,14 @@ internal fun QueuePlayerView(
                 ) { index, queueTrack ->
                     val isCurrent = currentTrack?.id == queueTrack.id && index == activeIndex
                     QueueTrackRow(
+                        index = index,
                         track = queueTrack,
                         isCurrent = isCurrent,
                         isPlaybackPaused = !isPlaying,
                         reducedMotion = reducedMotion,
-                        onClick = { onSelectQueueTrack(index) }
+                        onClick = { onSelectQueueTrack(index) },
+                        onRemoveClick = { onRemoveQueueTrack(index) },
+                        modifier = Modifier.animateItem()
                     )
                 }
             }
@@ -782,12 +827,16 @@ private fun QueueModeTogglePill(
 
 @Composable
 private fun QueueTrackRow(
+    index: Int,
     track: Track,
     isCurrent: Boolean,
     isPlaybackPaused: Boolean,
     reducedMotion: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onRemoveClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
+    val haptics = LocalSonnetHaptics.current
     val rowBg by animateColorAsState(
         targetValue = if (isCurrent) Color.White.copy(alpha = 0.12f) else Color.Transparent,
         animationSpec = if (reducedMotion) SonnetMotion.reducedFadeTween() else SonnetMotion.stateTween(),
@@ -795,7 +844,7 @@ private fun QueueTrackRow(
     )
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(Radius4))
             .background(rowBg)
@@ -804,7 +853,7 @@ private fun QueueTrackRow(
                 hapticType = SonnetHapticType.TAP,
                 onClick = onClick
             )
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(start = 8.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -856,11 +905,34 @@ private fun QueueTrackRow(
         }
 
         if (track.durationMs > 0L) {
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = formatTrackDuration(track.durationMs),
                 style = MonoTextStyle,
                 color = TextPrimary.copy(alpha = 0.60f)
+            )
+        }
+
+        val removeInteraction = remember { MutableInteractionSource() }
+        androidx.compose.material3.IconButton(
+            onClick = {
+                haptics.tap()
+                onRemoveClick()
+            },
+            interactionSource = removeInteraction,
+            modifier = Modifier
+                .size(48.dp)
+                .sonnetPressScale(removeInteraction, scaleDown = 0.88f)
+                .testTag("queue_remove_$index")
+        ) {
+            Icon(
+                imageVector = SonnetIcons.Close,
+                contentDescription = androidx.compose.ui.res.stringResource(
+                    com.example.R.string.queue_remove_track_cd,
+                    track.title
+                ),
+                tint = TextPrimary.copy(alpha = 0.55f),
+                modifier = Modifier.size(16.dp)
             )
         }
     }
@@ -1278,9 +1350,11 @@ internal fun AppleMusicTransportRow(
 @Composable
 internal fun BottomUtilityRow(
     isEqEnabled: Boolean,
+    isSleepTimerActive: Boolean,
     activeMode: NowPlayingMode,
     onEqualizerClick: () -> Unit,
     onSpectrumToggleClick: () -> Unit,
+    onSleepTimerClick: () -> Unit,
     onQueueToggleClick: () -> Unit
 ) {
     val haptics = LocalSonnetHaptics.current
@@ -1288,6 +1362,7 @@ internal fun BottomUtilityRow(
 
     val eqInteraction = remember { MutableInteractionSource() }
     val spectrumInteraction = remember { MutableInteractionSource() }
+    val sleepInteraction = remember { MutableInteractionSource() }
     val queueInteraction = remember { MutableInteractionSource() }
 
     val isSpectrumVisible = activeMode == NowPlayingMode.SPECTRUM
@@ -1318,8 +1393,8 @@ internal fun BottomUtilityRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(36.dp, Alignment.CenterHorizontally),
+            .padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
     ) {
         // 1. Equalizer utility icon + subtle active dot
@@ -1392,7 +1467,46 @@ internal fun BottomUtilityRow(
             }
         }
 
-        // 3. Queue mode toggle pill
+        // 3. Sleep Timer utility icon + active dot
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .sonnetPressScale(sleepInteraction, scaleDown = 0.88f)
+                .clip(RoundedCornerShape(Radius3))
+                .clickable(
+                    interactionSource = sleepInteraction,
+                    indication = ripple(bounded = true),
+                    onClick = {
+                        haptics.tap()
+                        onSleepTimerClick()
+                    }
+                )
+                .testTag("now_playing_sleep_timer_button"),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier.size(width = 40.dp, height = 32.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = SonnetIcons.SleepTimer,
+                    contentDescription = androidx.compose.ui.res.stringResource(com.example.R.string.sleep_timer_cd),
+                    tint = if (isSleepTimerActive) TintBlue else TextPrimary.copy(alpha = 0.72f),
+                    modifier = Modifier.size(20.dp)
+                )
+                if (isSleepTimerActive) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .size(4.dp)
+                            .clip(CircleShape)
+                            .background(TintBlue)
+                    )
+                }
+            }
+        }
+
+        // 4. Queue mode toggle pill
         Box(
             modifier = Modifier
                 .size(48.dp)

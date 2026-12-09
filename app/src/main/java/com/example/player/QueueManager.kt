@@ -166,6 +166,100 @@ class QueueManager(
         return false
     }
 
+    data class QueueRemovalResult(
+        val removed: Track?,
+        val removedCurrent: Boolean,
+        val nextCurrentTrack: Track?
+    )
+
+    fun removeAt(index: Int): QueueRemovalResult {
+        val current = _playlist.value
+        if (index !in current.indices) {
+            return QueueRemovalResult(
+                removed = null,
+                removedCurrent = false,
+                nextCurrentTrack = current.getOrNull(currentTrackIndex)
+            )
+        }
+
+        val mutable = current.toMutableList()
+        val removed = mutable.removeAt(index)
+        val wasCurrent = index == currentTrackIndex
+        pendingNextShuffleOrder = null
+
+        if (mutable.isEmpty()) {
+            _playlist.value = emptyList()
+            currentTrackIndex = 0
+            trackIndexById = HashMap()
+            clearShuffleOrder()
+            return QueueRemovalResult(
+                removed = removed,
+                removedCurrent = wasCurrent,
+                nextCurrentTrack = null
+            )
+        }
+
+        if (_shuffleModeEnabled.value) {
+            if (shuffleOrder.size == current.size) {
+                val updated = ArrayList<Int>(mutable.size)
+                for (oldIdx in shuffleOrder) {
+                    if (oldIdx == index) continue
+                    updated.add(if (oldIdx > index) oldIdx - 1 else oldIdx)
+                }
+                val newCursor = if (wasCurrent) {
+                    shuffleCursor.coerceIn(0, updated.lastIndex)
+                } else {
+                    val shiftedCurrent = if (index < currentTrackIndex) currentTrackIndex - 1 else currentTrackIndex
+                    updated.indexOf(shiftedCurrent).coerceAtLeast(0)
+                }
+                currentTrackIndex = updated[newCursor]
+                _playlist.value = mutable
+                rebuildTrackIndexMap(mutable)
+                applyShuffleOrder(updated.toIntArray(), newCursor)
+            } else {
+                currentTrackIndex = if (index < currentTrackIndex) {
+                    currentTrackIndex - 1
+                } else {
+                    currentTrackIndex.coerceIn(0, mutable.lastIndex)
+                }
+                _playlist.value = mutable
+                rebuildTrackIndexMap(mutable)
+                rebuildShuffleOrder(mutable.size, currentTrackIndex)
+            }
+        } else {
+            currentTrackIndex = if (index < currentTrackIndex) {
+                currentTrackIndex - 1
+            } else {
+                currentTrackIndex.coerceIn(0, mutable.lastIndex)
+            }
+            _playlist.value = mutable
+            rebuildTrackIndexMap(mutable)
+        }
+
+        return QueueRemovalResult(
+            removed = removed,
+            removedCurrent = wasCurrent,
+            nextCurrentTrack = mutable.getOrNull(currentTrackIndex)
+        )
+    }
+
+    fun clearUpcoming(): Int {
+        val current = _playlist.value
+        if (current.size <= 1) return 0
+        val active = current.getOrNull(currentTrackIndex) ?: current.first()
+        val removedCount = current.size - 1
+        _playlist.value = listOf(active)
+        currentTrackIndex = 0
+        rebuildTrackIndexMap(listOf(active))
+        pendingNextShuffleOrder = null
+        if (_shuffleModeEnabled.value) {
+            applyShuffleOrder(intArrayOf(0), 0)
+        } else {
+            clearShuffleOrder()
+        }
+        return removedCount
+    }
+
     fun peekNextTrack(currentTrack: Track?): Track? {
         val list = _playlist.value
         if (_repeatMode.value == Player.REPEAT_MODE_ONE) {

@@ -23,8 +23,6 @@ class UserPreferencesDataStore(
 ) {
     companion object {
         private val LAST_PLAYED_TRACK_ID = stringPreferencesKey("last_played_track_id")
-        private val HIGH_QUALITY_AUDIO = booleanPreferencesKey("high_quality_audio")
-        private val GAPLESS_PLAYBACK = booleanPreferencesKey("gapless_playback")
         private val NORMALIZE_VOLUME = booleanPreferencesKey("normalize_volume")
         private val SHUFFLE_MODE = booleanPreferencesKey("shuffle_mode")
         private val REPEAT_MODE = intPreferencesKey("repeat_mode")
@@ -56,8 +54,6 @@ class UserPreferencesDataStore(
         }
 
     val lastPlayedTrackId: Flow<String?> = safeDataFlow.map { it[LAST_PLAYED_TRACK_ID] }
-    val isHighQualityAudio: Flow<Boolean> = safeDataFlow.map { it[HIGH_QUALITY_AUDIO] ?: true }
-    val isGaplessPlayback: Flow<Boolean> = safeDataFlow.map { it[GAPLESS_PLAYBACK] ?: true }
     val isNormalizeVolume: Flow<Boolean> = safeDataFlow.map { it[NORMALIZE_VOLUME] ?: false }
     val playOverOtherMedia: Flow<Boolean> = safeDataFlow.map { it[PLAY_OVER_OTHER_MEDIA] ?: false }
     val developerOptionsUnlocked: Flow<Boolean> = safeDataFlow.map { it[DEVELOPER_OPTIONS_UNLOCKED] ?: false }
@@ -97,14 +93,6 @@ class UserPreferencesDataStore(
 
     suspend fun saveLastPlayedTrackId(id: String) {
         context.dataStore.edit { it[LAST_PLAYED_TRACK_ID] = id }
-    }
-
-    suspend fun setHighQualityAudio(enabled: Boolean) {
-        context.dataStore.edit { it[HIGH_QUALITY_AUDIO] = enabled }
-    }
-
-    suspend fun setGaplessPlayback(enabled: Boolean) {
-        context.dataStore.edit { it[GAPLESS_PLAYBACK] = enabled }
     }
 
     suspend fun setNormalizeVolume(enabled: Boolean) {

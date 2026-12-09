@@ -3,6 +3,20 @@
 All notable changes to Sonnet are documented here, ordered newest first.
 See [VERSIONING.md](VERSIONING.md) for version naming rules.
 
+## [1.2.0] - 2026-12-09
+
+### Added
+- Queue management controls inside Now Playing to remove individual tracks or clear all upcoming songs.
+- Sleep Timer sheet in Now Playing with 15/30/45/60 minute presets, **End of current song**, live countdown, and a 3-second smooth fade-out before pausing.
+- Last-played song restoration on relaunch (restored paused without auto-play) and dedicated Home/Library recovery prompts for missing audio permission or empty device scans.
+
+### Fixed
+- Playback errors now surface a root snackbar notice and auto-skip to the next track within a bounded retry limit instead of stopping silently.
+- Search keyboard now includes an IME Search action and dismisses automatically when scrolling or selecting results.
+
+### Removed
+- Removed unused `highQualityAudio` and `gaplessPlayback` dead preference stubs.
+
 ## [1.1.1] - 2026-12-09
 
 ### Fixed

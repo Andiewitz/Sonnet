@@ -180,4 +180,50 @@ class FadeController(
             }
         }
     }
+
+    /**
+     * Smoothly fades audio volume down to 0.0f over [durationMs], executes [onPaused],
+     * and restores volume to 1.0f afterward so subsequent manual resume starts at full level.
+     */
+    fun fadeOutAndPause(
+        durationMs: Long = 3_000L,
+        onPaused: () -> Unit
+    ) {
+        cancelAndRestore()
+        if (durationMs <= 100L) {
+            onPaused()
+            safeSetVolume(1.0f)
+            return
+        }
+
+        _isTransitioning.value = true
+        activeJob = scope.launch(Dispatchers.Main.immediate) {
+            try {
+                val startTime = SystemClock.elapsedRealtime()
+                val totalMs = durationMs.toFloat()
+                while (isActive) {
+                    val elapsed = SystemClock.elapsedRealtime() - startTime
+                    val fraction = if (totalMs > 0f) (elapsed / totalMs).coerceIn(0f, 1f) else 1f
+                    val eased = fraction * fraction * (3f - 2f * fraction)
+                    safeSetVolume((1f - eased).coerceIn(0f, 1f))
+                    if (fraction >= 1.0f) break
+                    delay(32L)
+                }
+                safeSetVolume(0.0f)
+                onPaused()
+            } catch (e: CancellationException) {
+                // Normal when cancelled
+            } catch (t: Throwable) {
+                Log.e("FadeController", "Error during fadeOutAndPause", t)
+            } finally {
+                withContext(NonCancellable) {
+                    if (activeJob == coroutineContext[Job]) {
+                        safeSetVolume(1.0f)
+                        _isTransitioning.value = false
+                        activeJob = null
+                    }
+                }
+            }
+        }
+    }
 }

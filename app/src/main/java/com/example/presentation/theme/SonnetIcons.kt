@@ -405,4 +405,5 @@ object SonnetIcons {
     val NoteEdit: ImageVector get() = SonnetActionIcons.NoteEdit
     val Camera: ImageVector get() = SonnetActionIcons.Camera
     val Gemini: ImageVector get() = SonnetActionIcons.Gemini
+    val SleepTimer: ImageVector get() = SonnetActionIcons.SleepTimer
 }

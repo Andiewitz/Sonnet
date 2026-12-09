@@ -52,6 +52,10 @@ class HomeViewModel(
         }
     }
 
+    private val rawAllTracks: StateFlow<List<Track>?> = getAllTracksUseCase()
+        .map<List<Track>, List<Track>?> { it }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(1000), null)
+
     private val rawRecentTracks: StateFlow<List<Track>?> = getRecentTracksUseCase()
         .map<List<Track>, List<Track>?> { it }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(1000), null)
@@ -60,12 +64,16 @@ class HomeViewModel(
         .map<List<Track>, List<Track>?> { it }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(1000), null)
 
-    val isLoaded: StateFlow<Boolean> = combine(rawRecentTracks, rawMostPlayedTracks) { recent, top ->
-        recent != null && top != null
+    val allTracksCount: StateFlow<Int> = rawAllTracks
+        .map { it?.size ?: 0 }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(1000), 0)
+
+    val isLoaded: StateFlow<Boolean> = combine(rawAllTracks, rawRecentTracks, rawMostPlayedTracks) { all, recent, top ->
+        all != null && recent != null && top != null
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(1000), false)
 
     val playlists: StateFlow<List<Playlist>> = combine(
-        getAllTracksUseCase(),
+        rawAllTracks.map { it.orEmpty() },
         getPlaylistsUseCase()
     ) { allTracks, userPlaylists ->
         listOf(buildAllSongsPlaylist(allTracks)) + userPlaylists

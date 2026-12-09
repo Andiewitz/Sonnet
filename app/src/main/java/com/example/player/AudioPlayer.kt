@@ -32,12 +32,20 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+
+data class PlaybackErrorNotice(
+    val trackTitle: String,
+    val skippedToNext: Boolean
+)
 
 class AudioPlayer(
     private val context: Context,
@@ -91,6 +99,20 @@ class AudioPlayer(
                 focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT ||
                 focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK
         }
+
+        internal const val MAX_CONSECUTIVE_PLAYBACK_ERRORS = 3
+        internal const val SLEEP_TIMER_FADE_MS = 3_000L
+
+        internal fun canAutoSkipAfterPlaybackError(
+            consecutiveErrors: Int,
+            queueSize: Int,
+            maxConsecutiveErrors: Int = MAX_CONSECUTIVE_PLAYBACK_ERRORS
+        ): Boolean = queueSize > 1 && consecutiveErrors < minOf(queueSize - 1, maxConsecutiveErrors)
+
+        internal fun computeSleepTimerFadeTrigger(
+            remainingMs: Long,
+            fadeDurationMs: Long = SLEEP_TIMER_FADE_MS
+        ): Boolean = remainingMs in 1..fadeDurationMs
 
         internal fun shouldEnableAudioOffload(
             diagnosticOffloadEnabled: Boolean,
@@ -251,6 +273,19 @@ class AudioPlayer(
     private val _crossfadeDurationSeconds = MutableStateFlow(3)
     val crossfadeDurationSeconds: StateFlow<Int> = _crossfadeDurationSeconds.asStateFlow()
 
+    private val _playbackErrorEvents = MutableSharedFlow<PlaybackErrorNotice>(extraBufferCapacity = 4)
+    val playbackErrorEvents: SharedFlow<PlaybackErrorNotice> = _playbackErrorEvents.asSharedFlow()
+
+    private val _sleepTimerRemainingMs = MutableStateFlow<Long?>(null)
+    val sleepTimerRemainingMs: StateFlow<Long?> = _sleepTimerRemainingMs.asStateFlow()
+
+    private val _sleepTimerEndOfTrack = MutableStateFlow(false)
+    val sleepTimerEndOfTrack: StateFlow<Boolean> = _sleepTimerEndOfTrack.asStateFlow()
+
+    private var consecutivePlaybackErrors: Int = 0
+    private var sleepTimerJob: Job? = null
+    private var isSleepTimerFadingOut: Boolean = false
+
     private var progressJob: Job? = null
     var onTrackPlayed: ((Long) -> Unit)? = null
     var onListeningSessionFinished: ((trackId: Long, listenedMs: Long, completed: Boolean) -> Unit)? = null
@@ -397,6 +432,17 @@ class AudioPlayer(
                 if (playbackState == Player.STATE_ENDED) {
                     flushListeningSession(forceCompleted = true)
                     spectrumProcessor.resetSpectrum()
+                    if (_sleepTimerEndOfTrack.value) {
+                        _sleepTimerEndOfTrack.value = false
+                        isSleepTimerFadingOut = false
+                        fadeController.cancelAndRestore()
+                        player.playWhenReady = false
+                        player.pause()
+                        player.seekTo(0L)
+                        _currentPosition.value = 0L
+                        abandonAudioFocus()
+                        return
+                    }
                     if (!fadeController.isSwitchingTracks.value) {
                         skipToNext(useTransition = true)
                     }
@@ -419,6 +465,7 @@ class AudioPlayer(
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _isPlaying.value = isPlaying
                 if (isPlaying) {
+                    consecutivePlaybackErrors = 0
                     startOrResumeSessionClock()
                     val sessionId = player.audioSessionId
                     if (sessionId != C.AUDIO_SESSION_ID_UNSET && sessionId > 0) {
@@ -437,10 +484,27 @@ class AudioPlayer(
             override fun onPlayerError(error: PlaybackException) {
                 Log.e("AudioPlayer", "Playback error: ${error.message}", error)
                 fadeController.cancelAndRestore()
+                isSleepTimerFadingOut = false
                 pauseSessionClock()
                 spectrumProcessor.resetSpectrum()
                 _isPlaying.value = false
                 stopProgressTracker()
+
+                val failedTitle = _currentTrack.value?.title ?: "Track"
+                val queueSize = queueManager.playlist.value.size
+                val shouldSkip = canAutoSkipAfterPlaybackError(
+                    consecutiveErrors = consecutivePlaybackErrors,
+                    queueSize = queueSize
+                )
+                consecutivePlaybackErrors++
+                _playbackErrorEvents.tryEmit(
+                    PlaybackErrorNotice(trackTitle = failedTitle, skippedToNext = shouldSkip)
+                )
+                if (shouldSkip) {
+                    skipToNext(useTransition = false)
+                } else {
+                    abandonAudioFocus()
+                }
             }
         })
     }
@@ -508,10 +572,6 @@ class AudioPlayer(
         }
     }
 
-    fun setGaplessPlayback(enabled: Boolean) {
-        // Gapless playback is native to ExoPlayer pipeline
-    }
-
     fun setCrossfadeEnabled(enabled: Boolean) {
         _crossfadeEnabled.value = enabled
         scope.launch {
@@ -536,6 +596,7 @@ class AudioPlayer(
     }
 
     fun setPlaylist(tracks: List<Track>, startIndex: Int = 0) {
+        consecutivePlaybackErrors = 0
         val selected = queueManager.setPlaylist(tracks, startIndex)
         if (selected != null) {
             playTrack(selected)
@@ -543,6 +604,7 @@ class AudioPlayer(
     }
 
     fun playTrack(track: Track) {
+        consecutivePlaybackErrors = 0
         if (queueManager.playlist.value.isEmpty()) {
             queueManager.setPlaylist(listOf(track), 0)
         } else {
@@ -554,6 +616,7 @@ class AudioPlayer(
     fun playNext(track: Track) {
         val shouldStartImmediately = queueManager.playNext(track)
         if (shouldStartImmediately || _currentTrack.value == null) {
+            consecutivePlaybackErrors = 0
             loadAndStart(track, applyFadeIn = _crossfadeEnabled.value)
         }
     }
@@ -561,13 +624,148 @@ class AudioPlayer(
     fun addToQueue(track: Track) {
         val shouldStartImmediately = queueManager.addToQueue(track)
         if (shouldStartImmediately || _currentTrack.value == null) {
+            consecutivePlaybackErrors = 0
             loadAndStart(track, applyFadeIn = _crossfadeEnabled.value)
+        }
+    }
+
+    fun restoreLastPlayedTrack(tracks: List<Track>, savedTrackId: String?) {
+        if (tracks.isEmpty() || savedTrackId.isNullOrBlank()) return
+        if (_currentTrack.value != null || player.mediaItemCount > 0) return
+
+        val index = tracks.indexOfFirst { it.id.toString() == savedTrackId }
+        if (index == -1) return
+
+        val restored = queueManager.setPlaylist(tracks, index) ?: return
+        prepareTrackWithoutPlaying(restored)
+    }
+
+    fun removeQueueTrack(index: Int) {
+        val result = queueManager.removeAt(index)
+        if (result.removed == null) return
+
+        if (result.removedCurrent) {
+            val nextTrack = result.nextCurrentTrack
+            if (nextTrack == null) {
+                fadeController.cancelAndRestore()
+                isSleepTimerFadingOut = false
+                flushListeningSession(forceCompleted = false)
+                player.stop()
+                player.clearMediaItems()
+                abandonAudioFocus()
+                _currentTrack.value = null
+                _currentPosition.value = 0L
+                _isPlaying.value = false
+                cancelSleepTimer()
+            } else {
+                consecutivePlaybackErrors = 0
+                if (player.isPlaying || player.playWhenReady) {
+                    loadAndStart(nextTrack, applyFadeIn = false)
+                } else {
+                    prepareTrackWithoutPlaying(nextTrack)
+                }
+            }
+        }
+    }
+
+    fun clearUpcomingQueue() {
+        queueManager.clearUpcoming()
+    }
+
+    fun startSleepTimer(minutes: Int) {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        if (isSleepTimerFadingOut) {
+            fadeController.cancelAndRestore()
+            isSleepTimerFadingOut = false
+        }
+        _sleepTimerEndOfTrack.value = false
+
+        val totalMs = minutes.coerceAtLeast(1) * 60_000L
+        val endAtElapsedMs = SystemClock.elapsedRealtime() + totalMs
+        _sleepTimerRemainingMs.value = totalMs
+
+        sleepTimerJob = scope.launch {
+            var fadeStarted = false
+            while (isActive) {
+                val remaining = (endAtElapsedMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+                _sleepTimerRemainingMs.value = remaining
+
+                if (!fadeStarted && computeSleepTimerFadeTrigger(remaining)) {
+                    fadeStarted = true
+                    if (player.isPlaying) {
+                        isSleepTimerFadingOut = true
+                        fadeController.fadeOutAndPause(
+                            durationMs = remaining.coerceIn(400L, SLEEP_TIMER_FADE_MS)
+                        ) {
+                            player.pause()
+                            abandonAudioFocus()
+                            isSleepTimerFadingOut = false
+                            _sleepTimerRemainingMs.value = null
+                        }
+                    }
+                }
+
+                if (remaining <= 0L) {
+                    if (!isSleepTimerFadingOut) {
+                        if (player.isPlaying) {
+                            player.pause()
+                            abandonAudioFocus()
+                        }
+                        _sleepTimerRemainingMs.value = null
+                    }
+                    break
+                }
+
+                delay(minOf(500L, remaining))
+            }
+        }
+    }
+
+    fun startSleepTimerEndOfTrack() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        if (isSleepTimerFadingOut) {
+            fadeController.cancelAndRestore()
+            isSleepTimerFadingOut = false
+        }
+        _sleepTimerRemainingMs.value = null
+        _sleepTimerEndOfTrack.value = true
+    }
+
+    fun cancelSleepTimer() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        if (isSleepTimerFadingOut) {
+            fadeController.cancelAndRestore()
+            isSleepTimerFadingOut = false
+        }
+        _sleepTimerRemainingMs.value = null
+        _sleepTimerEndOfTrack.value = false
+    }
+
+    private fun prepareTrackWithoutPlaying(track: Track) {
+        fadeController.cancelAndRestore()
+        flushListeningSession(forceCompleted = false)
+        try {
+            player.playWhenReady = false
+            player.setMediaItem(buildMediaItem(track), /* startPositionMs = */ 0L)
+            player.prepare()
+            _currentTrack.value = track
+            _currentPosition.value = 0L
+            _isPlaying.value = false
+        } catch (e: Exception) {
+            Log.e("AudioPlayer", "Error preparing track without playing: ${e.message}", e)
         }
     }
 
     private fun loadAndStart(track: Track, applyFadeIn: Boolean, isTransitionSwitch: Boolean = false) {
         if (!isTransitionSwitch) {
             fadeController.cancelAndRestore()
+        }
+        if (isSleepTimerFadingOut) {
+            isSleepTimerFadingOut = false
+            cancelSleepTimer()
         }
         requestAudioFocus()
 
@@ -591,6 +789,13 @@ class AudioPlayer(
         _currentTrack.value = track
         _currentPosition.value = 0L
         onTrackPlayed?.invoke(track.id)
+        scope.launch(Dispatchers.IO) {
+            try {
+                userPreferencesDataStore.saveLastPlayedTrackId(track.id.toString())
+            } catch (e: Exception) {
+                Log.w("AudioPlayer", "Error saving last played track id: ${e.message}")
+            }
+        }
         startPlaybackService()
 
         if (applyFadeIn && _crossfadeEnabled.value && !isTransitionSwitch) {
@@ -600,6 +805,10 @@ class AudioPlayer(
     }
 
     fun play() {
+        consecutivePlaybackErrors = 0
+        if (isSleepTimerFadingOut) {
+            cancelSleepTimer()
+        }
         if (player.mediaItemCount == 0) {
             val track = queueManager.getNextTrack(null) ?: return
             playTrack(track)
@@ -618,6 +827,11 @@ class AudioPlayer(
 
     fun pause() {
         fadeController.cancelAndRestore()
+        if (isSleepTimerFadingOut) {
+            isSleepTimerFadingOut = false
+            _sleepTimerRemainingMs.value = null
+            _sleepTimerEndOfTrack.value = false
+        }
         player.pause()
         abandonAudioFocus()
     }
@@ -734,14 +948,37 @@ class AudioPlayer(
                     _currentPosition.value = pos
                 }
 
-                // Check for smooth end-of-track fade transition into next track
-                // (Skip for REPEAT_MODE_ONE so ExoPlayer loops the single track natively without interruption)
-                if (_crossfadeEnabled.value &&
+                // Check for sleep timer "End of current song" smooth fade-out before end
+                if (_sleepTimerEndOfTrack.value &&
+                    !fadeController.isTransitioning.value &&
+                    !isSleepTimerFadingOut &&
+                    player.isPlaying &&
+                    dur > 4000L
+                ) {
+                    val remainingMs = dur - pos
+                    if (computeSleepTimerFadeTrigger(remainingMs)) {
+                        isSleepTimerFadingOut = true
+                        fadeController.fadeOutAndPause(
+                            durationMs = remainingMs.coerceIn(400L, SLEEP_TIMER_FADE_MS)
+                        ) {
+                            player.playWhenReady = false
+                            player.pause()
+                            player.seekTo(0L)
+                            _currentPosition.value = 0L
+                            abandonAudioFocus()
+                            isSleepTimerFadingOut = false
+                            _sleepTimerEndOfTrack.value = false
+                        }
+                    }
+                } else if (_crossfadeEnabled.value &&
+                    !_sleepTimerEndOfTrack.value &&
                     queueManager.repeatMode.value != Player.REPEAT_MODE_ONE &&
                     !fadeController.isTransitioning.value &&
                     player.isPlaying &&
                     dur > 4000L
                 ) {
+                    // Check for smooth end-of-track fade transition into next track
+                    // (Skip for REPEAT_MODE_ONE so ExoPlayer loops the single track natively without interruption)
                     val transitionSec = _crossfadeDurationSeconds.value
                     if (transitionSec > 0) {
                         val transitionMs = (transitionSec * 1000L).coerceAtMost((dur * 0.4f).toLong())
@@ -758,11 +995,11 @@ class AudioPlayer(
                     }
                 }
 
-                val nearCrossfadeEnd = _crossfadeEnabled.value &&
+                val nearTransitionEnd = ((_crossfadeEnabled.value && _crossfadeDurationSeconds.value > 0) ||
+                    _sleepTimerEndOfTrack.value) &&
                     dur > 4000L &&
-                    _crossfadeDurationSeconds.value > 0 &&
                     (dur - pos) in 1..15_000L
-                delay(if (nearCrossfadeEnd) 100L else 500L)
+                delay(if (nearTransitionEnd) 100L else 500L)
             }
         }
     }
@@ -816,6 +1053,7 @@ class AudioPlayer(
     }
 
     fun release() {
+        cancelSleepTimer()
         flushListeningSession(forceCompleted = false)
         spectrumProcessor.release()
         stopProgressTracker()

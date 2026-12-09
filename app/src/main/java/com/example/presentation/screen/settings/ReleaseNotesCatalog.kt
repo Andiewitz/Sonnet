@@ -13,9 +13,21 @@ data class ReleaseNote(
 object ReleaseNotesCatalog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
-            version = "1.1.1",
+            version = "1.2.0",
             date = "Dec 9, 2026",
             isCurrent = true,
+            changes = listOf(
+                "Added queue editing in Now Playing: remove individual tracks from the queue or clear all upcoming songs with one tap.",
+                "Added a Sleep Timer sheet in Now Playing with 15, 30, 45, and 60 minute presets, End of current song, live countdown, and smooth 3-second fade-out before pausing.",
+                "Added last-played song restoration on relaunch (ready and paused in MiniPlayer) plus automatic recovery prompts when audio permission is missing or the library is empty.",
+                "Fixed playback errors failing silently by surfacing a notice and bounded auto-skipping to the next playable track.",
+                "Polished Search with a keyboard Search IME button and automatic keyboard dismissal when scrolling or tapping results, and removed unused audio-quality and gapless preference stubs."
+            )
+        ),
+        ReleaseNote(
+            version = "1.1.1",
+            date = "Dec 9, 2026",
+            isCurrent = false,
             changes = listOf(
                 "Fixed 1-second audio cutouts when switching into or out of Live PCM, Equalizer, and playback menus by keeping playback locked on a seamless 16-bit PCM audio pipeline instead of toggling hardware offload mid-song."
             )

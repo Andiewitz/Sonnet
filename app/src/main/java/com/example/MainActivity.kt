@@ -22,6 +22,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -121,6 +124,22 @@ class MainActivity : ComponentActivity() {
 
                 val appContainer = (applicationContext as SonnetApplication).container
                 val audioPlayer = appContainer.audioPlayer
+                val rootSnackbarHostState = remember { SnackbarHostState() }
+
+                LaunchedEffect(audioPlayer) {
+                    audioPlayer.playbackErrorEvents.collect { notice ->
+                        val message = if (notice.skippedToNext) {
+                            getString(R.string.playback_error_skipped, notice.trackTitle)
+                        } else {
+                            getString(R.string.playback_error_stopped, notice.trackTitle)
+                        }
+                        rootSnackbarHostState.currentSnackbarData?.dismiss()
+                        rootSnackbarHostState.showSnackbar(
+                            message = message,
+                            duration = SnackbarDuration.Short
+                        )
+                    }
+                }
 
                 var isNowPlayingOpen by rememberSaveable { mutableStateOf(false) }
 
@@ -526,6 +545,19 @@ class MainActivity : ComponentActivity() {
                             nowPlayingDragOffsetY = 0f
                             hasCrossedDismissThreshold = false
                         }
+                    )
+
+                    SnackbarHost(
+                        hostState = rootSnackbarHostState,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(
+                                start = 16.dp,
+                                end = 16.dp,
+                                bottom = if (isNowPlayingOpen) 24.dp else if (showBottomBar) 144.dp else 88.dp
+                            )
+                            .zIndex(98f)
                     )
 
                     PerfHudHost(

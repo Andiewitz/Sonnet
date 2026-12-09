@@ -22,6 +22,8 @@ class NowPlayingViewModel(
     val shuffleModeEnabled: StateFlow<Boolean> = audioPlayer.shuffleModeEnabled
     val repeatMode: StateFlow<Int> = audioPlayer.repeatMode
     val queueTracks: StateFlow<List<Track>> = audioPlayer.queueManager.playlist
+    val sleepTimerRemainingMs: StateFlow<Long?> = audioPlayer.sleepTimerRemainingMs
+    val sleepTimerEndOfTrack: StateFlow<Boolean> = audioPlayer.sleepTimerEndOfTrack
 
     fun togglePlayPause() {
         audioPlayer.togglePlayPause()
@@ -52,6 +54,26 @@ class NowPlayingViewModel(
         if (index in currentQueue.indices) {
             audioPlayer.setPlaylist(currentQueue, index)
         }
+    }
+
+    fun removeQueueTrack(index: Int) {
+        audioPlayer.removeQueueTrack(index)
+    }
+
+    fun clearUpcomingQueue() {
+        audioPlayer.clearUpcomingQueue()
+    }
+
+    fun startSleepTimer(minutes: Int) {
+        audioPlayer.startSleepTimer(minutes)
+    }
+
+    fun startSleepTimerEndOfTrack() {
+        audioPlayer.startSleepTimerEndOfTrack()
+    }
+
+    fun cancelSleepTimer() {
+        audioPlayer.cancelSleepTimer()
     }
 
     fun loadTrack(id: Long) {

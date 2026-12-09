@@ -32,8 +32,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,6 +61,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -213,9 +218,12 @@ fun SearchScreen(
                                     onClick = {
                                         haptics.tap()
                                         viewModel.onSearchQueryChanged("")
+                                        focusManager.clearFocus()
                                     },
                                     interactionSource = clearInteraction,
-                                    modifier = Modifier.sonnetPressScale(clearInteraction, scaleDown = 0.88f)
+                                    modifier = Modifier
+                                        .sonnetPressScale(clearInteraction, scaleDown = 0.88f)
+                                        .testTag("search_clear_button")
                                 ) {
                                     Icon(
                                         imageVector = SonnetIcons.Close,
@@ -238,6 +246,8 @@ fun SearchScreen(
                             cursorColor = TintBlue
                         ),
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                         shape = PillShape,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -294,7 +304,14 @@ fun SearchScreen(
                                 }
                             }
                         } else {
+                            val resultsListState = rememberLazyListState()
+                            LaunchedEffect(resultsListState.isScrollInProgress) {
+                                if (resultsListState.isScrollInProgress) {
+                                    focusManager.clearFocus()
+                                }
+                            }
                             LazyColumn(
+                                state = resultsListState,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .appleTopRubberBandOverscroll(),
@@ -322,6 +339,7 @@ fun SearchScreen(
                                                         .width(96.dp)
                                                         .staggeredEntrance(index)
                                                         .sonnetClickable(scaleDown = 0.96f) {
+                                                            focusManager.clearFocus()
                                                             navController.navigate("artist/${Uri.encode(artist.name)}")
                                                         }
                                                         .clip(RoundedCornerShape(Radius3))
@@ -384,6 +402,7 @@ fun SearchScreen(
                                                         .width(140.dp)
                                                         .staggeredEntrance(index)
                                                         .sonnetClickable(scaleDown = 0.97f) {
+                                                            focusManager.clearFocus()
                                                             navController.navigate("album/${Uri.encode(album.title)}")
                                                         }
                                                         .clip(RoundedCornerShape(Radius3))
@@ -439,6 +458,7 @@ fun SearchScreen(
                                                 isPlaying = currentTrack?.id == track.id,
                                                 isPlaybackPaused = !isPlaybackPlaying,
                                                 onClick = {
+                                                    focusManager.clearFocus()
                                                     viewModel.audioPlayer.setPlaylist(filteredTracks, index)
                                                     onTrackClick(track)
                                                 },
@@ -457,7 +477,14 @@ fun SearchScreen(
                             }
                         }
                     } else {
+                        val browseListState = rememberLazyListState()
+                        LaunchedEffect(browseListState.isScrollInProgress) {
+                            if (browseListState.isScrollInProgress) {
+                                focusManager.clearFocus()
+                            }
+                        }
                         LazyColumn(
+                            state = browseListState,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .appleTopRubberBandOverscroll(),
@@ -507,6 +534,7 @@ fun SearchScreen(
                                                     album = album,
                                                     modifier = Modifier.staggeredEntrance(index),
                                                     onClick = {
+                                                        focusManager.clearFocus()
                                                         navController.navigate("album/${Uri.encode(album.title)}")
                                                     }
                                                 )
@@ -556,6 +584,7 @@ fun SearchScreen(
                                         AlbumRowItem(
                                             album = album,
                                             onClick = {
+                                                focusManager.clearFocus()
                                                 navController.navigate("album/${Uri.encode(album.title)}")
                                             }
                                         )

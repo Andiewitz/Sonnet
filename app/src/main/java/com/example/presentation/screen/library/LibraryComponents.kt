@@ -95,6 +95,8 @@ import com.example.presentation.theme.TextPrimary
 import com.example.presentation.theme.TextSecondary
 import com.example.presentation.theme.TextTertiary
 import com.example.presentation.theme.TintBlue
+import com.example.presentation.theme.TintSolid
+import com.example.presentation.theme.OnTintSolid
 import com.example.presentation.theme.animatedFocusBorder
 import com.example.presentation.theme.sonnetClickable
 import com.example.presentation.theme.sonnetPressScale
@@ -442,7 +444,10 @@ private fun RecentlyAddedTile(
 internal fun LibraryEmptyStateCard(
     isScanning: Boolean,
     onScanClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    hasAudioPermission: Boolean = true,
+    isPermanentlyDenied: Boolean = false,
+    onGrantPermissionClick: () -> Unit = {}
 ) {
     val haptics = LocalSonnetHaptics.current
     val scanInteraction = remember { MutableInteractionSource() }
@@ -469,58 +474,94 @@ internal fun LibraryEmptyStateCard(
             )
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = stringResource(R.string.library_empty_title),
+                text = stringResource(
+                    if (hasAudioPermission) R.string.library_empty_title else R.string.home_permission_title
+                ),
                 style = MaterialTheme.typography.headlineSmall,
-                color = TextPrimary
+                color = TextPrimary,
+                textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = stringResource(R.string.library_empty_body),
+                text = stringResource(
+                    if (hasAudioPermission) R.string.library_empty_body else R.string.home_permission_subtitle
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextSecondary,
                 textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(18.dp))
-            Button(
-                onClick = {
-                    haptics.tap()
-                    onScanClick()
-                },
-                enabled = !isScanning,
-                interactionSource = scanInteraction,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Surface2,
-                    contentColor = TextPrimary
-                ),
-                shape = PillShape,
-                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .sonnetPressScale(scanInteraction, scaleDown = 0.96f, enabled = !isScanning)
-                    .testTag("library_scan_button")
-            ) {
-                if (isScanning) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = TextPrimary
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
+            if (!hasAudioPermission) {
+                Button(
+                    onClick = {
+                        haptics.tap()
+                        onGrantPermissionClick()
+                    },
+                    interactionSource = scanInteraction,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = TintSolid,
+                        contentColor = OnTintSolid
+                    ),
+                    shape = PillShape,
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .sonnetPressScale(scanInteraction, scaleDown = 0.96f)
+                        .testTag("library_grant_permission_button")
+                ) {
                     Text(
-                        text = stringResource(R.string.library_scanning),
+                        text = stringResource(
+                            if (isPermanentlyDenied) {
+                                R.string.home_permission_settings_button
+                            } else {
+                                R.string.home_permission_button
+                            }
+                        ),
                         style = MaterialTheme.typography.titleMedium
                     )
-                } else {
-                    Icon(
-                        imageVector = SonnetIcons.Refresh,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.library_scan_button),
-                        style = MaterialTheme.typography.titleMedium
-                    )
+                }
+            } else {
+                Button(
+                    onClick = {
+                        haptics.tap()
+                        onScanClick()
+                    },
+                    enabled = !isScanning,
+                    interactionSource = scanInteraction,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Surface2,
+                        contentColor = TextPrimary
+                    ),
+                    shape = PillShape,
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .sonnetPressScale(scanInteraction, scaleDown = 0.96f, enabled = !isScanning)
+                        .testTag("library_scan_button")
+                ) {
+                    if (isScanning) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = TextPrimary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.library_scanning),
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    } else {
+                        Icon(
+                            imageVector = SonnetIcons.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.library_scan_button),
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    }
                 }
             }
         }

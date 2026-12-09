@@ -1,6 +1,16 @@
 package com.example.presentation.screen.home
 
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -31,6 +41,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -38,9 +49,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +70,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
@@ -64,8 +82,10 @@ import com.example.R
 import com.example.SonnetApplication
 import com.example.domain.model.ALL_SONGS_PLAYLIST_ID
 import com.example.domain.model.ALL_SONGS_TITLE
+import com.example.domain.model.HomeEmptyState
 import com.example.domain.model.Playlist
 import com.example.domain.model.Track
+import com.example.domain.model.resolveHomeEmptyState
 import com.example.presentation.component.AddToPlaylistDialog
 import com.example.presentation.component.AlbumArt
 import com.example.presentation.component.AnimatedEqualizerWaveIndicator
@@ -105,6 +125,16 @@ import com.example.presentation.theme.sonnetClickable
 import com.example.presentation.theme.sonnetPressScale
 import com.example.presentation.theme.staggeredEntrance
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
 @Composable
 fun HomeScreen(navController: NavController) {
     val context = LocalContext.current
@@ -122,9 +152,25 @@ fun HomeScreen(navController: NavController) {
 
     val haptics = LocalSonnetHaptics.current
     val reducedMotion = LocalMotionSettings.current.reducedMotion
+    val coroutineScope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        Manifest.permission.READ_MEDIA_AUDIO
+    } else {
+        Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+
+    var hasAudioPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, audioPermission) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var permissionDeniedAfterPrompt by remember { mutableStateOf(false) }
+    var isScanningLibrary by remember { mutableStateOf(false) }
 
     val isLoaded by viewModel.isLoaded.collectAsStateWithLifecycle()
-    val showFirstPlayPrompt by viewModel.showFirstPlayPrompt.collectAsStateWithLifecycle()
+    val allTracksCount by viewModel.allTracksCount.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val recentTracks by viewModel.recentTracks.collectAsStateWithLifecycle()
     val mostPlayedTracks by viewModel.mostPlayedTracks.collectAsStateWithLifecycle()
@@ -134,6 +180,63 @@ fun HomeScreen(navController: NavController) {
     val userName by appContainer.userPreferencesDataStore.userName
         .collectAsStateWithLifecycle(initialValue = "Andrei")
 
+    val scanLibrary: () -> Unit = {
+        if (!isScanningLibrary) {
+            coroutineScope.launch {
+                isScanningLibrary = true
+                try {
+                    withContext(Dispatchers.IO) {
+                        appContainer.trackRepository.scanDeviceForTracks(force = true)
+                    }
+                } finally {
+                    isScanningLibrary = false
+                }
+            }
+        }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasAudioPermission = granted
+        if (granted) {
+            permissionDeniedAfterPrompt = false
+            scanLibrary()
+        } else {
+            val activity = context.findActivity()
+            permissionDeniedAfterPrompt = activity != null &&
+                !ActivityCompat.shouldShowRequestPermissionRationale(activity, audioPermission)
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, audioPermission) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val granted = ContextCompat.checkSelfPermission(
+                    context,
+                    audioPermission
+                ) == PackageManager.PERMISSION_GRANTED
+                if (granted && !hasAudioPermission) {
+                    hasAudioPermission = true
+                    permissionDeniedAfterPrompt = false
+                    scanLibrary()
+                } else {
+                    hasAudioPermission = granted
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val homeEmptyState = resolveHomeEmptyState(
+        hasAudioPermission = hasAudioPermission,
+        isLoaded = isLoaded,
+        allTracksCount = allTracksCount,
+        recentTracksCount = recentTracks.size,
+        mostPlayedTracksCount = mostPlayedTracks.size
+    )
+
     var actionTrack by remember { mutableStateOf<Track?>(null) }
     var trackToAdd by remember { mutableStateOf<Track?>(null) }
     var showEqualizer by remember { mutableStateOf(false) }
@@ -142,7 +245,9 @@ fun HomeScreen(navController: NavController) {
         containerColor = BgPrimary,
         contentWindowInsets = WindowInsets(0.dp)
     ) { padding ->
-        val hasSkeletons = !isLoaded && (playlists.isEmpty() || recentTracks.isEmpty() || mostPlayedTracks.isEmpty())
+        val hasSkeletons = homeEmptyState == HomeEmptyState.NONE &&
+            !isLoaded &&
+            (playlists.isEmpty() || recentTracks.isEmpty() || mostPlayedTracks.isEmpty())
         ProvideShimmer(enabled = hasSkeletons) {
             Box(
                 modifier = Modifier
@@ -246,8 +351,8 @@ fun HomeScreen(navController: NavController) {
                         }
                     }
 
-                    if (showFirstPlayPrompt) {
-                        item(key = "home_first_play_prompt") {
+                    if (homeEmptyState != HomeEmptyState.NONE) {
+                        item(key = "home_empty_recovery_state") {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -256,65 +361,222 @@ fun HomeScreen(navController: NavController) {
                                 verticalArrangement = Arrangement.Center,
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Icon(
-                                    imageVector = SonnetIcons.MusicNote,
-                                    contentDescription = null,
-                                    tint = TextSecondary,
-                                    modifier = Modifier.size(116.dp)
-                                )
-                                Spacer(modifier = Modifier.height(24.dp))
-                                Text(
-                                    text = stringResource(R.string.home_play_first_song),
-                                    color = TextPrimary,
-                                    style = MaterialTheme.typography.headlineLarge.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        letterSpacing = (-0.5).sp
-                                    ),
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.testTag("home_play_first_song_text")
-                                )
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Text(
-                                    text = stringResource(R.string.home_play_first_song_subtitle),
-                                    color = TextSecondary,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.widthIn(max = 280.dp)
-                                )
-                                Spacer(modifier = Modifier.height(28.dp))
-                                val browseInteraction = remember { MutableInteractionSource() }
-                                Button(
-                                    onClick = {
-                                        haptics.perform(SonnetHapticType.TAP)
-                                        navController.navigate(
-                                            "playlist/$ALL_SONGS_PLAYLIST_ID?name=${Uri.encode(ALL_SONGS_TITLE)}"
+                                when (homeEmptyState) {
+                                    HomeEmptyState.NEEDS_PERMISSION -> {
+                                        val isPermanentlyDenied = permissionDeniedAfterPrompt &&
+                                            context.findActivity()?.let {
+                                                !ActivityCompat.shouldShowRequestPermissionRationale(it, audioPermission)
+                                            } == true
+                                        Icon(
+                                            imageVector = SonnetIcons.MusicLibrary,
+                                            contentDescription = null,
+                                            tint = TextSecondary,
+                                            modifier = Modifier.size(116.dp)
                                         )
-                                    },
-                                    interactionSource = browseInteraction,
-                                    shape = PillShape,
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = TintSolid,
-                                        contentColor = OnTintSolid
-                                    ),
-                                    contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp),
-                                    modifier = Modifier
-                                        .heightIn(min = 52.dp)
-                                        .sonnetPressScale(browseInteraction, scaleDown = 0.92f)
-                                        .testTag("home_play_first_song_button")
-                                ) {
-                                    Icon(
-                                        imageVector = SonnetIcons.PlayFilled,
-                                        contentDescription = null,
-                                        tint = OnTintSolid,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Text(
-                                        text = stringResource(R.string.home_all_songs_button),
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontWeight = FontWeight.SemiBold
+                                        Spacer(modifier = Modifier.height(24.dp))
+                                        Text(
+                                            text = stringResource(R.string.home_permission_title),
+                                            color = TextPrimary,
+                                            style = MaterialTheme.typography.headlineLarge.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                letterSpacing = (-0.5).sp
+                                            ),
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.testTag("home_permission_title_text")
                                         )
-                                    )
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        Text(
+                                            text = stringResource(R.string.home_permission_subtitle),
+                                            color = TextSecondary,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.widthIn(max = 280.dp)
+                                        )
+                                        Spacer(modifier = Modifier.height(28.dp))
+                                        val permInteraction = remember { MutableInteractionSource() }
+                                        Button(
+                                            onClick = {
+                                                haptics.perform(SonnetHapticType.TAP)
+                                                if (isPermanentlyDenied) {
+                                                    val intent = Intent(
+                                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                        Uri.fromParts("package", context.packageName, null)
+                                                    )
+                                                    context.startActivity(intent)
+                                                } else {
+                                                    permissionLauncher.launch(audioPermission)
+                                                }
+                                            },
+                                            interactionSource = permInteraction,
+                                            shape = PillShape,
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = TintSolid,
+                                                contentColor = OnTintSolid
+                                            ),
+                                            contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp),
+                                            modifier = Modifier
+                                                .heightIn(min = 52.dp)
+                                                .sonnetPressScale(permInteraction, scaleDown = 0.92f)
+                                                .testTag("home_grant_permission_button")
+                                        ) {
+                                            Text(
+                                                text = stringResource(
+                                                    if (isPermanentlyDenied) {
+                                                        R.string.home_permission_settings_button
+                                                    } else {
+                                                        R.string.home_permission_button
+                                                    }
+                                                ),
+                                                style = MaterialTheme.typography.titleSmall.copy(
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            )
+                                        }
+                                    }
+
+                                    HomeEmptyState.NO_SONGS_ON_DEVICE -> {
+                                        Icon(
+                                            imageVector = SonnetIcons.MusicLibrary,
+                                            contentDescription = null,
+                                            tint = TextSecondary,
+                                            modifier = Modifier.size(116.dp)
+                                        )
+                                        Spacer(modifier = Modifier.height(24.dp))
+                                        Text(
+                                            text = stringResource(R.string.home_empty_library_title),
+                                            color = TextPrimary,
+                                            style = MaterialTheme.typography.headlineLarge.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                letterSpacing = (-0.5).sp
+                                            ),
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.testTag("home_empty_library_title_text")
+                                        )
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        Text(
+                                            text = stringResource(R.string.home_empty_library_subtitle),
+                                            color = TextSecondary,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.widthIn(max = 280.dp)
+                                        )
+                                        Spacer(modifier = Modifier.height(28.dp))
+                                        val scanInteraction = remember { MutableInteractionSource() }
+                                        Button(
+                                            onClick = {
+                                                haptics.perform(SonnetHapticType.TAP)
+                                                scanLibrary()
+                                            },
+                                            enabled = !isScanningLibrary,
+                                            interactionSource = scanInteraction,
+                                            shape = PillShape,
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = TintSolid,
+                                                contentColor = OnTintSolid
+                                            ),
+                                            contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp),
+                                            modifier = Modifier
+                                                .heightIn(min = 52.dp)
+                                                .sonnetPressScale(
+                                                    scanInteraction,
+                                                    scaleDown = 0.92f,
+                                                    enabled = !isScanningLibrary
+                                                )
+                                                .testTag("home_scan_library_button")
+                                        ) {
+                                            if (isScanningLibrary) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(16.dp),
+                                                    strokeWidth = 2.dp,
+                                                    color = OnTintSolid
+                                                )
+                                                Spacer(modifier = Modifier.width(10.dp))
+                                                Text(
+                                                    text = stringResource(R.string.library_scanning),
+                                                    style = MaterialTheme.typography.titleSmall.copy(
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = SonnetIcons.Refresh,
+                                                    contentDescription = null,
+                                                    tint = OnTintSolid,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(10.dp))
+                                                Text(
+                                                    text = stringResource(R.string.home_scan_library_button),
+                                                    style = MaterialTheme.typography.titleSmall.copy(
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    HomeEmptyState.READY_TO_PLAY, HomeEmptyState.NONE -> {
+                                        Icon(
+                                            imageVector = SonnetIcons.MusicNote,
+                                            contentDescription = null,
+                                            tint = TextSecondary,
+                                            modifier = Modifier.size(116.dp)
+                                        )
+                                        Spacer(modifier = Modifier.height(24.dp))
+                                        Text(
+                                            text = stringResource(R.string.home_play_first_song),
+                                            color = TextPrimary,
+                                            style = MaterialTheme.typography.headlineLarge.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                letterSpacing = (-0.5).sp
+                                            ),
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.testTag("home_play_first_song_text")
+                                        )
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        Text(
+                                            text = stringResource(R.string.home_play_first_song_subtitle),
+                                            color = TextSecondary,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.widthIn(max = 280.dp)
+                                        )
+                                        Spacer(modifier = Modifier.height(28.dp))
+                                        val browseInteraction = remember { MutableInteractionSource() }
+                                        Button(
+                                            onClick = {
+                                                haptics.perform(SonnetHapticType.TAP)
+                                                navController.navigate(
+                                                    "playlist/$ALL_SONGS_PLAYLIST_ID?name=${Uri.encode(ALL_SONGS_TITLE)}"
+                                                )
+                                            },
+                                            interactionSource = browseInteraction,
+                                            shape = PillShape,
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = TintSolid,
+                                                contentColor = OnTintSolid
+                                            ),
+                                            contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp),
+                                            modifier = Modifier
+                                                .heightIn(min = 52.dp)
+                                                .sonnetPressScale(browseInteraction, scaleDown = 0.92f)
+                                                .testTag("home_play_first_song_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = SonnetIcons.PlayFilled,
+                                                contentDescription = null,
+                                                tint = OnTintSolid,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Text(
+                                                text = stringResource(R.string.home_all_songs_button),
+                                                style = MaterialTheme.typography.titleSmall.copy(
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

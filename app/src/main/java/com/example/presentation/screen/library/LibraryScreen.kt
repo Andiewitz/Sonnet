@@ -1,12 +1,21 @@
 package com.example.presentation.screen.library
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.ActivityCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -42,6 +51,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -95,6 +105,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private tailrec fun findActivity(context: Context): Activity? = when (context) {
+    is Activity -> context
+    is ContextWrapper -> findActivity(context.baseContext)
+    else -> null
+}
+
 @Composable
 fun LibraryScreen(
     onTrackClick: (Long) -> Unit,
@@ -143,20 +159,59 @@ fun LibraryScreen(
         Manifest.permission.READ_EXTERNAL_STORAGE
     }
 
+    var hasAudioPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var permissionDeniedAfterPrompt by remember { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { isGranted: Boolean ->
+        hasAudioPermission = isGranted
         if (isGranted) {
+            permissionDeniedAfterPrompt = false
             coroutineScope.launch {
                 withContext(Dispatchers.IO) {
                     appContainer.trackRepository.scanDeviceForTracks(force = true)
                 }
             }
+        } else {
+            val activity = findActivity(context)
+            permissionDeniedAfterPrompt = activity != null &&
+                !ActivityCompat.shouldShowRequestPermissionRationale(activity, permission)
         }
+    }
+
+    DisposableEffect(lifecycleOwner, permission) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val granted = ContextCompat.checkSelfPermission(
+                    context,
+                    permission
+                ) == PackageManager.PERMISSION_GRANTED
+                if (granted && !hasAudioPermission) {
+                    hasAudioPermission = true
+                    permissionDeniedAfterPrompt = false
+                    coroutineScope.launch {
+                        withContext(Dispatchers.IO) {
+                            appContainer.trackRepository.scanDeviceForTracks(force = true)
+                        }
+                    }
+                } else {
+                    hasAudioPermission = granted
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(Unit) {
         if (ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED) {
+            hasAudioPermission = true
             withContext(Dispatchers.IO) {
                 appContainer.trackRepository.scanDeviceForTracks()
             }
@@ -255,6 +310,11 @@ fun LibraryScreen(
                         isPlaybackPaused = !isPlaybackPlaying,
                         filterQuery = filterQuery,
                         isScanningMedia = isScanningMedia,
+                        hasAudioPermission = hasAudioPermission,
+                        isPermanentlyDenied = permissionDeniedAfterPrompt &&
+                            findActivity(context)?.let {
+                                !ActivityCompat.shouldShowRequestPermissionRationale(it, permission)
+                            } == true,
                         onFilterQueryChange = { filterQuery = it },
                         onNewPlaylistClick = { showAddDialog = true },
                         onAiPlaylistClick = { showAiPlaylistSheet = true },
@@ -268,6 +328,21 @@ fun LibraryScreen(
                             activeCategory = selected
                         },
                         onScanClick = triggerManualScan,
+                        onGrantPermissionClick = {
+                            val permanentlyDenied = permissionDeniedAfterPrompt &&
+                                findActivity(context)?.let {
+                                    !ActivityCompat.shouldShowRequestPermissionRationale(it, permission)
+                                } == true
+                            if (permanentlyDenied) {
+                                val intent = Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.fromParts("package", context.packageName, null)
+                                )
+                                context.startActivity(intent)
+                            } else {
+                                launcher.launch(permission)
+                            }
+                        },
                         onPlaySong = { list, track ->
                             viewModel.playTrackFromList(list, track)
                             onTrackClick(track.id)
@@ -441,11 +516,14 @@ private fun LibraryHomeContent(
     isPlaybackPaused: Boolean,
     filterQuery: String,
     isScanningMedia: Boolean,
+    hasAudioPermission: Boolean,
+    isPermanentlyDenied: Boolean,
     onFilterQueryChange: (String) -> Unit,
     onNewPlaylistClick: () -> Unit,
     onAiPlaylistClick: () -> Unit,
     onCategoryClick: (LibraryCategory) -> Unit,
     onScanClick: () -> Unit,
+    onGrantPermissionClick: () -> Unit,
     onPlaySong: (List<Track>, Track) -> Unit,
     onTrackMoreClick: (Track) -> Unit,
     onEditPlaylist: (Playlist) -> Unit,
@@ -566,7 +644,10 @@ private fun LibraryHomeContent(
                 item(key = "home_empty") {
                     LibraryEmptyStateCard(
                         isScanning = isScanningMedia,
-                        onScanClick = onScanClick
+                        onScanClick = onScanClick,
+                        hasAudioPermission = hasAudioPermission,
+                        isPermanentlyDenied = isPermanentlyDenied,
+                        onGrantPermissionClick = onGrantPermissionClick
                     )
                 }
             }

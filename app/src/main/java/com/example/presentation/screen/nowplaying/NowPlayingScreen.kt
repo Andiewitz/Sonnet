@@ -47,6 +47,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.SonnetApplication
 import com.example.presentation.component.AddToPlaylistDialog
 import com.example.presentation.component.EqualizerBottomSheet
+import com.example.presentation.component.SleepTimerBottomSheet
 import com.example.presentation.component.TrackActionSheet
 import com.example.presentation.theme.BgPrimary
 import com.example.presentation.theme.LocalMotionSettings
@@ -87,6 +88,8 @@ fun NowPlayingScreen(
     val shuffleModeEnabled by viewModel.shuffleModeEnabled.collectAsStateWithLifecycle()
     val repeatMode by viewModel.repeatMode.collectAsStateWithLifecycle()
     val queueTracks by viewModel.queueTracks.collectAsStateWithLifecycle()
+    val sleepTimerRemainingMs by viewModel.sleepTimerRemainingMs.collectAsStateWithLifecycle()
+    val sleepTimerEndOfTrack by viewModel.sleepTimerEndOfTrack.collectAsStateWithLifecycle()
     val isEqEnabled by appContainer.audioPlayer.equalizerManager.isEnabled.collectAsStateWithLifecycle()
     val favoriteTrackIds by appContainer.userPreferencesDataStore.favoriteTrackIds
         .collectAsStateWithLifecycle(initialValue = emptySet())
@@ -98,6 +101,7 @@ fun NowPlayingScreen(
     var showTrackActions by remember { mutableStateOf(false) }
     var showAddToPlaylistDialog by remember { mutableStateOf(false) }
     var showEqualizer by remember { mutableStateOf(false) }
+    var showSleepTimer by remember { mutableStateOf(false) }
 
     BackHandler(enabled = activeMode != NowPlayingMode.ARTWORK) {
         activeMode = NowPlayingMode.ARTWORK
@@ -220,6 +224,8 @@ fun NowPlayingScreen(
                                 skipDirection = 1
                                 viewModel.playQueueTrack(index)
                             },
+                            onRemoveQueueTrack = { index -> viewModel.removeQueueTrack(index) },
+                            onClearUpcoming = { viewModel.clearUpcomingQueue() },
                             onVerticalDrag = onVerticalDrag,
                             onVerticalDragEnd = onVerticalDragEnd,
                             onVerticalDragCancel = onVerticalDragCancel
@@ -281,6 +287,7 @@ fun NowPlayingScreen(
 
             BottomUtilityRow(
                 isEqEnabled = isEqEnabled,
+                isSleepTimerActive = sleepTimerRemainingMs != null || sleepTimerEndOfTrack,
                 activeMode = activeMode,
                 onEqualizerClick = { showEqualizer = true },
                 onSpectrumToggleClick = {
@@ -290,6 +297,7 @@ fun NowPlayingScreen(
                         NowPlayingMode.SPECTRUM
                     }
                 },
+                onSleepTimerClick = { showSleepTimer = true },
                 onQueueToggleClick = {
                     activeMode = if (activeMode == NowPlayingMode.QUEUE) {
                         NowPlayingMode.ARTWORK
@@ -326,6 +334,17 @@ fun NowPlayingScreen(
             equalizerManager = appContainer.audioPlayer.equalizerManager,
             onDismiss = { showEqualizer = false },
             spectrumFlow = appContainer.audioPlayer.spectrumFlow
+        )
+    }
+
+    if (showSleepTimer) {
+        SleepTimerBottomSheet(
+            remainingMs = sleepTimerRemainingMs,
+            isEndOfTrack = sleepTimerEndOfTrack,
+            onSelectMinutes = { minutes -> viewModel.startSleepTimer(minutes) },
+            onSelectEndOfTrack = { viewModel.startSleepTimerEndOfTrack() },
+            onCancelTimer = { viewModel.cancelSleepTimer() },
+            onDismiss = { showSleepTimer = false }
         )
     }
 }

@@ -17,7 +17,9 @@ import com.example.player.AudioPlayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class AppContainer(private val context: Context) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -70,6 +72,19 @@ class AppContainer(private val context: Context) {
                     listenedMs = listenedMs,
                     completed = completed
                 )
+            }
+        }
+        appScope.launch {
+            try {
+                val savedTrackId = userPreferencesDataStore.lastPlayedTrackId.first()
+                if (!savedTrackId.isNullOrBlank()) {
+                    val tracks = trackRepository.getAllTracks().first { it.isNotEmpty() }
+                    withContext(Dispatchers.Main.immediate) {
+                        audioPlayer.restoreLastPlayedTrack(tracks, savedTrackId)
+                    }
+                }
+            } catch (_: Exception) {
+                // Ignore if cancelled or unavailable
             }
         }
     }

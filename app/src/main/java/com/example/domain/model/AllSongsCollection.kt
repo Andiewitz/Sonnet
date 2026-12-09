@@ -35,3 +35,29 @@ fun shouldShowHomeFirstPlayPrompt(
     recentTracksCount: Int,
     mostPlayedTracksCount: Int
 ): Boolean = isLoaded && recentTracksCount == 0 && mostPlayedTracksCount == 0
+
+enum class HomeEmptyState {
+    NONE,
+    NEEDS_PERMISSION,
+    NO_SONGS_ON_DEVICE,
+    READY_TO_PLAY
+}
+
+fun resolveHomeEmptyState(
+    hasAudioPermission: Boolean,
+    isLoaded: Boolean,
+    allTracksCount: Int,
+    recentTracksCount: Int,
+    mostPlayedTracksCount: Int
+): HomeEmptyState {
+    if (!hasAudioPermission && allTracksCount == 0) {
+        return HomeEmptyState.NEEDS_PERMISSION
+    }
+    if (isLoaded && allTracksCount == 0) {
+        return HomeEmptyState.NO_SONGS_ON_DEVICE
+    }
+    if (shouldShowHomeFirstPlayPrompt(isLoaded, recentTracksCount, mostPlayedTracksCount)) {
+        return HomeEmptyState.READY_TO_PLAY
+    }
+    return HomeEmptyState.NONE
+}

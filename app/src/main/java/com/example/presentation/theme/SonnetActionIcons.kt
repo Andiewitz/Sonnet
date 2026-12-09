@@ -491,4 +491,32 @@ internal object SonnetActionIcons {
             }
         }
     }
+
+    val SleepTimer: ImageVector by lazy {
+        buildSonnetIcon("SonnetSleepTimer") {
+            strokePath(strokeWidth = 1.85f) {
+                // Clean Apple-style crescent moon for sleep timer
+                moveTo(19.6f, 14.3f)
+                arcTo(
+                    horizontalEllipseRadius = 8.1f,
+                    verticalEllipseRadius = 8.1f,
+                    theta = 0f,
+                    isMoreThanHalf = true,
+                    isPositiveArc = true,
+                    x1 = 9.7f,
+                    y1 = 4.4f
+                )
+                arcTo(
+                    horizontalEllipseRadius = 6.3f,
+                    verticalEllipseRadius = 6.3f,
+                    theta = 0f,
+                    isMoreThanHalf = false,
+                    isPositiveArc = false,
+                    x1 = 19.6f,
+                    y1 = 14.3f
+                )
+                close()
+            }
+        }
+    }
 }

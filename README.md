@@ -2,7 +2,7 @@
 
 Local Android music player built with Kotlin, Jetpack Compose, Media3 (ExoPlayer + MediaSession), Room, and Firebase AI Logic.
 
-Current release: **v1.1.1** (`versionCode = 4`)
+Current release: **v1.2.0** (`versionCode = 5`)
 
 ## Features
 
