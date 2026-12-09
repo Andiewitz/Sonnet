@@ -103,11 +103,29 @@ object SonnetMotion {
     const val DurationStateMs = 220
     const val DurationMorphMs = 360
     const val DurationSheetMs = 500
+    const val DurationAppleSheetInMs = 380
+    const val DurationAppleSheetOutMs = 320
     const val DurationArtworkTintMs = 600
     const val DurationReducedMs = 120
 
     val StandardEasing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
     val FlexEasing = CubicBezierEasing(0.34f, 1.3f, 0.64f, 1.0f)
+
+    /**
+     * Apple iOS UISheetPresentationController timing curve (0.32, 0.72, 0, 1):
+     * smooth velocity ramp followed by a long, silky decelerate with zero bounce twitch.
+     */
+    val AppleSheetEasing = CubicBezierEasing(0.32f, 0.72f, 0.0f, 1.0f)
+
+    fun <T> appleSheetEnterTween(): TweenSpec<T> = tween(
+        durationMillis = DurationAppleSheetInMs,
+        easing = AppleSheetEasing
+    )
+
+    fun <T> appleSheetExitTween(): TweenSpec<T> = tween(
+        durationMillis = DurationAppleSheetOutMs,
+        easing = AppleSheetEasing
+    )
 
     fun <T> pressSpring(): SpringSpec<T> = spring(
         dampingRatio = 0.85f,

@@ -4,20 +4,19 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * High-fidelity, unmistakably authentic Audio Equalizer / Mixing Console Fader Icon.
- * Features:
- * - 3 vertical equalizer slider channels
- * - Recessed slider channel guide tracks
- * - Proportional physical mixing fader caps/knobs at staggered band positions (Bass, Mid, Treble)
- * - Distinct horizontal center grip/indicator slot etched into each fader knob
+ * Parametric EQ frequency-response curve glyph.
+ * Renders a subtle 0 dB reference baseline, a smooth S-curve EQ response path,
+ * and two circular control nodes anchored on the boost peak and cut trough.
  */
 @Composable
 fun EqualizerIcon(
@@ -29,65 +28,60 @@ fun EqualizerIcon(
         val w = this.size.width
         val h = this.size.height
 
-        // 3 slider channels spaced horizontally
-        val xPositions = listOf(w * 0.22f, w * 0.50f, w * 0.78f)
-        // Staggered knob positions representing dynamic EQ bands:
-        // Left slider (Bass): near top (32% from top)
-        // Mid slider (Mids): near lower-middle (64% from top)
-        // Right slider (Treble): at upper-middle (44% from top)
-        val knobYPositions = listOf(h * 0.32f, h * 0.64f, h * 0.44f)
+        val baselineStroke = (w * 0.065f).coerceAtLeast(1.1f)
+        val curveStroke = (w * 0.095f).coerceAtLeast(1.6f)
+        val nodeRadius = (w * 0.115f).coerceAtLeast(2.0f)
 
-        val trackWidth = (w * 0.085f).coerceAtLeast(1.5f)
-        val trackRadius = CornerRadius(trackWidth / 2f, trackWidth / 2f)
+        // Subtle 0 dB reference line
+        drawLine(
+            color = tint.copy(alpha = 0.28f),
+            start = Offset(w * 0.10f, h * 0.50f),
+            end = Offset(w * 0.90f, h * 0.50f),
+            strokeWidth = baselineStroke,
+            cap = StrokeCap.Round
+        )
 
-        val topMargin = h * 0.10f
-        val bottomMargin = h * 0.90f
-        val trackLength = bottomMargin - topMargin
+        val peak = Offset(w * 0.34f, h * 0.27f)
+        val trough = Offset(w * 0.66f, h * 0.73f)
 
-        val knobWidth = w * 0.30f
-        val knobHeight = h * 0.18f
-        val knobCorner = CornerRadius(knobHeight * 0.28f, knobHeight * 0.28f)
-
-        for (i in 0..2) {
-            val cx = xPositions[i]
-            val cy = knobYPositions[i]
-
-            // 1. Channel slot / guide track (subtle background line)
-            drawRoundRect(
-                color = tint.copy(alpha = 0.35f),
-                topLeft = Offset(cx - trackWidth / 2f, topMargin),
-                size = Size(trackWidth, trackLength),
-                cornerRadius = trackRadius
+        val curvePath = Path().apply {
+            moveTo(w * 0.10f, h * 0.58f)
+            cubicTo(
+                w * 0.20f, h * 0.58f,
+                w * 0.23f, peak.y,
+                peak.x, peak.y
             )
-
-            // 2. Active level illumination below the fader knob
-            val activeTop = cy + knobHeight * 0.1f
-            if (bottomMargin > activeTop) {
-                drawRoundRect(
-                    color = tint.copy(alpha = 0.85f),
-                    topLeft = Offset(cx - trackWidth / 2f, activeTop),
-                    size = Size(trackWidth, bottomMargin - activeTop),
-                    cornerRadius = trackRadius
-                )
-            }
-
-            // 3. Fader Knob / Slider Cap (prominent, solid mixing console thumb)
-            drawRoundRect(
-                color = tint,
-                topLeft = Offset(cx - knobWidth / 2f, cy - knobHeight / 2f),
-                size = Size(knobWidth, knobHeight),
-                cornerRadius = knobCorner
+            cubicTo(
+                w * 0.47f, peak.y,
+                w * 0.53f, trough.y,
+                trough.x, trough.y
             )
-
-            // 4. Center Grip Notch / Etched Indicator line across the knob cap
-            val notchWidth = knobWidth * 0.68f
-            val notchHeight = (knobHeight * 0.18f).coerceAtLeast(1.2f)
-            drawRoundRect(
-                color = Color.Black.copy(alpha = 0.65f),
-                topLeft = Offset(cx - notchWidth / 2f, cy - notchHeight / 2f),
-                size = Size(notchWidth, notchHeight),
-                cornerRadius = CornerRadius(notchHeight / 2f, notchHeight / 2f)
+            cubicTo(
+                w * 0.77f, trough.y,
+                w * 0.80f, h * 0.42f,
+                w * 0.90f, h * 0.42f
             )
         }
+
+        drawPath(
+            path = curvePath,
+            color = tint,
+            style = Stroke(
+                width = curveStroke,
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+        )
+
+        drawCircle(
+            color = tint,
+            radius = nodeRadius,
+            center = peak
+        )
+        drawCircle(
+            color = tint,
+            radius = nodeRadius,
+            center = trough
+        )
     }
 }

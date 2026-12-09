@@ -12,11 +12,8 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -176,7 +173,6 @@ fun HomeScreen(navController: NavController) {
     val mostPlayedTracks by viewModel.mostPlayedTracks.collectAsStateWithLifecycle()
     val currentTrack by appContainer.audioPlayer.currentTrack.collectAsStateWithLifecycle()
     val isPlaybackPlaying by appContainer.audioPlayer.isPlaying.collectAsStateWithLifecycle()
-    val isEqEnabled by appContainer.audioPlayer.equalizerManager.isEnabled.collectAsStateWithLifecycle()
     val userName by appContainer.userPreferencesDataStore.userName
         .collectAsStateWithLifecycle(initialValue = "Andrei")
 
@@ -317,35 +313,14 @@ fun HomeScreen(navController: NavController) {
                                     )
                                 }
 
-                                Box(contentAlignment = Alignment.TopEnd) {
-                                    LiquidGlassIconButton(
-                                        onClick = { showEqualizer = true },
-                                        accented = isEqEnabled,
-                                        modifier = Modifier.testTag("home_equalizer_button")
-                                    ) {
-                                        EqualizerIcon(
-                                            tint = if (isEqEnabled) TintBlue else TextPrimary,
-                                            size = 20.dp
-                                        )
-                                    }
-                                    androidx.compose.animation.AnimatedVisibility(
-                                        visible = isEqEnabled,
-                                        enter = if (reducedMotion) {
-                                            fadeIn(SonnetMotion.reducedFadeTween())
-                                        } else {
-                                            scaleIn(SonnetMotion.iconPopSpring()) + fadeIn(SonnetMotion.stateTween())
-                                        },
-                                        exit = scaleOut() + fadeOut()
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .padding(top = 4.dp, end = 4.dp)
-                                                .size(8.dp)
-                                                .clip(CircleShape)
-                                                .background(TintBlue)
-                                                .border(1.dp, BgPrimary, CircleShape)
-                                        )
-                                    }
+                                LiquidGlassIconButton(
+                                    onClick = { showEqualizer = true },
+                                    modifier = Modifier.testTag("home_equalizer_button")
+                                ) {
+                                    EqualizerIcon(
+                                        tint = TextPrimary,
+                                        size = 20.dp
+                                    )
                                 }
                             }
                         }

@@ -287,7 +287,6 @@ fun NowPlayingScreen(
 
             BottomUtilityRow(
                 isEqEnabled = isEqEnabled,
-                isSleepTimerActive = sleepTimerRemainingMs != null || sleepTimerEndOfTrack,
                 activeMode = activeMode,
                 onEqualizerClick = { showEqualizer = true },
                 onSpectrumToggleClick = {
@@ -297,7 +296,6 @@ fun NowPlayingScreen(
                         NowPlayingMode.SPECTRUM
                     }
                 },
-                onSleepTimerClick = { showSleepTimer = true },
                 onQueueToggleClick = {
                     activeMode = if (activeMode == NowPlayingMode.QUEUE) {
                         NowPlayingMode.ARTWORK
@@ -318,7 +316,10 @@ fun NowPlayingScreen(
             onDismiss = { showTrackActions = false },
             onAddToPlaylist = { showAddToPlaylistDialog = true },
             onGoToAlbum = onNavigateToAlbum,
-            onGoToArtist = onNavigateToArtist
+            onGoToArtist = onNavigateToArtist,
+            sleepTimerRemainingMs = sleepTimerRemainingMs,
+            sleepTimerEndOfTrack = sleepTimerEndOfTrack,
+            onOpenSleepTimer = { showSleepTimer = true }
         )
     }
 

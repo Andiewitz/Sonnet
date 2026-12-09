@@ -82,8 +82,8 @@ import com.example.presentation.theme.SeparatorColor
 import com.example.presentation.theme.SonnetHapticType
 import com.example.presentation.theme.SonnetIcons
 import com.example.presentation.theme.SonnetMotion
+import com.example.presentation.theme.Surface1
 import com.example.presentation.theme.Surface2
-import com.example.presentation.theme.Surface3
 import com.example.presentation.theme.TextPrimary
 import com.example.presentation.theme.TextSecondary
 import com.example.presentation.theme.TextTertiary
@@ -171,7 +171,7 @@ fun EqualizerBottomSheet(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
-                            .background(Surface2),
+                            .background(Surface1),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -207,7 +207,7 @@ fun EqualizerBottomSheet(
                 items(EqualizerPreset.entries) { preset ->
                     val isSelected = isEnabled && (currentPreset == preset)
                     val bg by animateColorAsState(
-                        targetValue = if (isSelected) TextPrimary else Surface2,
+                        targetValue = if (isSelected) TextPrimary else Surface1,
                         animationSpec = if (reducedMotion) SonnetMotion.reducedFadeTween() else SonnetMotion.stateTween(),
                         label = "preset_bg"
                     )
@@ -327,7 +327,7 @@ fun EqualizerBottomSheet(
 
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                color = Surface2,
+                color = Surface1,
                 shape = RoundedCornerShape(Radius4),
                 border = BorderStroke(1.dp, SeparatorColor)
             ) {
@@ -428,7 +428,7 @@ private fun EqFrequencyResponseGraph(
 
     Surface(
         modifier = modifier.height(92.dp),
-        color = Surface2,
+        color = Surface1,
         shape = RoundedCornerShape(Radius4),
         border = BorderStroke(1.dp, SeparatorColor)
     ) {
@@ -567,7 +567,7 @@ private fun VerticalEqSlider(
     val currentOnFinished by rememberUpdatedState(onValueChangeFinished)
 
     val activeColor = if (enabled) TintBlue else TextTertiary
-    val trackColor = Surface3
+    val trackColor = Surface2
     val tickColor = SeparatorColor
 
     BoxWithConstraints(
@@ -682,7 +682,7 @@ private fun EqEffectCard(
 
     Surface(
         modifier = modifier,
-        color = Surface2,
+        color = Surface1,
         shape = RoundedCornerShape(Radius4),
         border = BorderStroke(1.dp, SeparatorColor)
     ) {
@@ -722,7 +722,7 @@ private fun EqEffectCard(
                 colors = SliderDefaults.colors(
                     thumbColor = TextPrimary,
                     activeTrackColor = TintBlue,
-                    inactiveTrackColor = Surface3
+                    inactiveTrackColor = Surface2
                 )
             )
         }

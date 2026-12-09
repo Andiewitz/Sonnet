@@ -904,7 +904,6 @@ private fun EditDisplayNameDialog(
     val focusRequester = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
-        delay(180L)
         runCatching { focusRequester.requestFocus() }
     }
 

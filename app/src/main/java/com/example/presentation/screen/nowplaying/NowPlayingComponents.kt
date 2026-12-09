@@ -698,49 +698,33 @@ internal fun QueuePlayerView(
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = TextPrimary
             )
-            if (queueTracks.isNotEmpty()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+            if (queueTracks.size > 1) {
+                val clearInteraction = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier
+                        .height(48.dp)
+                        .sonnetPressScale(clearInteraction, scaleDown = 0.94f)
+                        .clip(RoundedCornerShape(Radius2))
+                        .clickable(
+                            interactionSource = clearInteraction,
+                            indication = ripple(bounded = true),
+                            onClick = {
+                                haptics.tap()
+                                onClearUpcoming()
+                            }
+                        )
+                        .padding(horizontal = 8.dp)
+                        .testTag("queue_clear_upcoming_button"),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = if (queueTracks.size == 1) "1 song" else "${queueTracks.size} songs",
-                        style = MonoTextStyle,
-                        color = TextPrimary.copy(alpha = 0.62f)
+                        text = androidx.compose.ui.res.stringResource(com.example.R.string.queue_clear_upcoming),
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = TintBlue
                     )
-                    if (queueTracks.size > 1) {
-                        val clearInteraction = remember { MutableInteractionSource() }
-                        Box(
-                            modifier = Modifier
-                                .size(width = 60.dp, height = 48.dp)
-                                .sonnetPressScale(clearInteraction, scaleDown = 0.92f)
-                                .clip(PillShape)
-                                .clickable(
-                                    interactionSource = clearInteraction,
-                                    indication = ripple(bounded = true),
-                                    onClick = {
-                                        haptics.tap()
-                                        onClearUpcoming()
-                                    }
-                                )
-                                .testTag("queue_clear_upcoming_button"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(PillShape)
-                                    .background(PlayerPillGlass)
-                                    .padding(horizontal = 12.dp, vertical = 5.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = androidx.compose.ui.res.stringResource(com.example.R.string.queue_clear_upcoming),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = TextPrimary
-                                )
-                            }
-                        }
-                    }
                 }
             }
         }
@@ -1350,11 +1334,9 @@ internal fun AppleMusicTransportRow(
 @Composable
 internal fun BottomUtilityRow(
     isEqEnabled: Boolean,
-    isSleepTimerActive: Boolean,
     activeMode: NowPlayingMode,
     onEqualizerClick: () -> Unit,
     onSpectrumToggleClick: () -> Unit,
-    onSleepTimerClick: () -> Unit,
     onQueueToggleClick: () -> Unit
 ) {
     val haptics = LocalSonnetHaptics.current
@@ -1362,7 +1344,6 @@ internal fun BottomUtilityRow(
 
     val eqInteraction = remember { MutableInteractionSource() }
     val spectrumInteraction = remember { MutableInteractionSource() }
-    val sleepInteraction = remember { MutableInteractionSource() }
     val queueInteraction = remember { MutableInteractionSource() }
 
     val isSpectrumVisible = activeMode == NowPlayingMode.SPECTRUM
@@ -1397,7 +1378,7 @@ internal fun BottomUtilityRow(
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // 1. Equalizer utility icon + subtle active dot
+        // 1. Equalizer utility icon
         Box(
             modifier = Modifier
                 .size(48.dp)
@@ -1422,15 +1403,6 @@ internal fun BottomUtilityRow(
                     tint = if (isEqEnabled) TextPrimary else TextPrimary.copy(alpha = 0.72f),
                     size = 21.dp
                 )
-                if (isEqEnabled) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .size(4.dp)
-                            .clip(CircleShape)
-                            .background(TintBlue)
-                    )
-                }
             }
         }
 
@@ -1467,46 +1439,7 @@ internal fun BottomUtilityRow(
             }
         }
 
-        // 3. Sleep Timer utility icon + active dot
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .sonnetPressScale(sleepInteraction, scaleDown = 0.88f)
-                .clip(RoundedCornerShape(Radius3))
-                .clickable(
-                    interactionSource = sleepInteraction,
-                    indication = ripple(bounded = true),
-                    onClick = {
-                        haptics.tap()
-                        onSleepTimerClick()
-                    }
-                )
-                .testTag("now_playing_sleep_timer_button"),
-            contentAlignment = Alignment.Center
-        ) {
-            Box(
-                modifier = Modifier.size(width = 40.dp, height = 32.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = SonnetIcons.SleepTimer,
-                    contentDescription = androidx.compose.ui.res.stringResource(com.example.R.string.sleep_timer_cd),
-                    tint = if (isSleepTimerActive) TintBlue else TextPrimary.copy(alpha = 0.72f),
-                    modifier = Modifier.size(20.dp)
-                )
-                if (isSleepTimerActive) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .size(4.dp)
-                            .clip(CircleShape)
-                            .background(TintBlue)
-                    )
-                }
-            }
-        }
-
-        // 4. Queue mode toggle pill
+        // 3. Queue mode toggle pill
         Box(
             modifier = Modifier
                 .size(48.dp)

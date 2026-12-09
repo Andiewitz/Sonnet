@@ -4,8 +4,9 @@ import androidx.compose.ui.graphics.Color
 
 // Neutral Monochrome Ramp (Dark Theme)
 val BgPrimary = Color(0xFF000000)         // --bg
+val SurfaceSheet = Color(0xFF111113)      // --surface-sheet (bottom sheets, context menus)
 val Surface1 = Color(0xFF1C1C1E)          // --surface-1 (cards, rows, grouped lists)
-val Surface2 = Color(0xFF2C2C2E)          // --surface-2 (elevated inputs, secondary buttons, menus)
+val Surface2 = Color(0xFF2C2C2E)          // --surface-2 (elevated inputs, secondary buttons)
 val Surface3 = Color(0xFF3A3A3C)          // --surface-3 (pressed / hover on surface-2)
 val SeparatorColor = Color(0x1FFFFFFF)    // --separator rgba(255,255,255,0.12)
 

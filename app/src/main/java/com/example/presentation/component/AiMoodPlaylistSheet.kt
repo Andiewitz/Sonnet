@@ -1,9 +1,7 @@
 package com.example.presentation.component
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -75,8 +73,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.SonnetApplication
 import com.example.ai.AiUiState
@@ -116,128 +112,89 @@ fun AiMoodPlaylistSheet(
     onDismiss: () -> Unit,
     onPlaylistCreated: (playlistName: String, tracks: List<Track>, playNow: Boolean) -> Unit
 ) {
-    val context = LocalContext.current
-    val focusManager = LocalFocusManager.current
-    val appContainer = (context.applicationContext as SonnetApplication).container
-    val haptics = LocalSonnetHaptics.current
-    val reducedMotion = LocalMotionSettings.current.reducedMotion
-    val scope = rememberCoroutineScope()
-    val scrollState = rememberScrollState()
-    val carouselState = rememberLazyListState()
-    val snapFling = rememberSnapFlingBehavior(lazyListState = carouselState)
-
-    var moodPrompt by remember { mutableStateOf("") }
-    var selectedTemplateId by remember { mutableStateOf<String?>(null) }
-    var isPromptFocused by remember { mutableStateOf(false) }
-    var uiState by remember { mutableStateOf<AiUiState<GeneratedMoodPlaylist>>(AiUiState.Idle) }
-    var excludedTrackIds by remember { mutableStateOf<List<Long>>(emptyList()) }
-    var activeJob by remember { mutableStateOf<Job?>(null) }
     var isSaving by remember { mutableStateOf(false) }
 
-    val trackById = remember(libraryTracks) { libraryTracks.associateBy { it.id } }
-    val templates = remember(libraryTracks) { buildPersonalizedTemplates(libraryTracks) }
+    SonnetFullscreenOverlay(
+        onDismiss = onDismiss,
+        dismissEnabled = !isSaving
+    ) { isDismissing, p, overlayDismiss ->
+        val context = LocalContext.current
+        val focusManager = LocalFocusManager.current
+        val appContainer = (context.applicationContext as SonnetApplication).container
+        val haptics = LocalSonnetHaptics.current
+        val reducedMotion = LocalMotionSettings.current.reducedMotion
+        val scope = rememberCoroutineScope()
+        val scrollState = rememberScrollState()
+        val carouselState = rememberLazyListState()
+        val snapFling = rememberSnapFlingBehavior(lazyListState = carouselState)
 
-    val enterProgress = remember { Animatable(0f) }
+        var moodPrompt by remember { mutableStateOf("") }
+        var selectedTemplateId by remember { mutableStateOf<String?>(null) }
+        var isPromptFocused by remember { mutableStateOf(false) }
+        var uiState by remember { mutableStateOf<AiUiState<GeneratedMoodPlaylist>>(AiUiState.Idle) }
+        var excludedTrackIds by remember { mutableStateOf<List<Long>>(emptyList()) }
+        var activeJob by remember { mutableStateOf<Job?>(null) }
 
-    LaunchedEffect(Unit) {
-        enterProgress.animateTo(
-            targetValue = 1f,
-            animationSpec = if (reducedMotion) {
-                SonnetMotion.reducedFadeTween()
-            } else {
-                tween(durationMillis = 300, easing = SonnetMotion.StandardEasing)
-            }
-        )
-    }
+        val trackById = remember(libraryTracks) { libraryTracks.associateBy { it.id } }
+        val templates = remember(libraryTracks) { buildPersonalizedTemplates(libraryTracks) }
 
-    fun requestDismiss() {
-        if (isSaving) return
-        activeJob?.cancel()
-        focusManager.clearFocus()
-        scope.launch {
-            enterProgress.animateTo(
-                targetValue = 0f,
-                animationSpec = if (reducedMotion) {
-                    SonnetMotion.reducedFadeTween()
-                } else {
-                    tween(durationMillis = 220, easing = SonnetMotion.StandardEasing)
-                }
-            )
-            onDismiss()
+        fun requestDismiss() {
+            if (isSaving || isDismissing) return
+            activeJob?.cancel()
+            focusManager.clearFocus()
+            overlayDismiss()
         }
-    }
 
-    fun generate(promptText: String) {
-        val trimmed = promptText.trim()
-        if (trimmed.isEmpty() || libraryTracks.isEmpty()) return
-        focusManager.clearFocus()
-        activeJob?.cancel()
-        excludedTrackIds = emptyList()
-        uiState = AiUiState.Loading
-        activeJob = scope.launch {
-            try {
-                val result = appContainer.sonnetAiService.generateMoodPlaylist(trimmed, libraryTracks)
-                uiState = AiUiState.Success(result)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                uiState = AiUiState.Error(
-                    e.message?.ifBlank { null } ?: "Unable to curate a playlist right now."
-                )
-            }
-        }
-    }
-
-    fun persistPlaylist(generated: GeneratedMoodPlaylist, playNow: Boolean) {
-        if (isSaving) return
-        val excludedSet = excludedTrackIds.toSet()
-        val matchedTracks = generated.trackIds
-            .filter { it !in excludedSet }
-            .mapNotNull { trackById[it] }
-        if (matchedTracks.isEmpty()) return
-        isSaving = true
-        scope.launch {
-            try {
-                withContext(Dispatchers.IO) {
-                    val newId = appContainer.createPlaylistUseCase(
-                        name = generated.title,
-                        description = generated.description
+        fun generate(promptText: String) {
+            val trimmed = promptText.trim()
+            if (trimmed.isEmpty() || libraryTracks.isEmpty() || isDismissing) return
+            focusManager.clearFocus()
+            activeJob?.cancel()
+            excludedTrackIds = emptyList()
+            uiState = AiUiState.Loading
+            activeJob = scope.launch {
+                try {
+                    val result = appContainer.sonnetAiService.generateMoodPlaylist(trimmed, libraryTracks)
+                    uiState = AiUiState.Success(result)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    uiState = AiUiState.Error(
+                        e.message?.ifBlank { null } ?: "Unable to curate a playlist right now."
                     )
-                    matchedTracks.forEach { t ->
-                        appContainer.addToPlaylistUseCase(newId, t.id)
-                    }
                 }
-                haptics.confirm()
-                onPlaylistCreated(generated.title, matchedTracks, playNow)
-                enterProgress.animateTo(
-                    targetValue = 0f,
-                    animationSpec = if (reducedMotion) {
-                        SonnetMotion.reducedFadeTween()
-                    } else {
-                        tween(durationMillis = 200, easing = SonnetMotion.StandardEasing)
-                    }
-                )
-                onDismiss()
-            } finally {
-                isSaving = false
             }
         }
-    }
 
-    Dialog(
-        onDismissRequest = ::requestDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-            dismissOnBackPress = !isSaving,
-            dismissOnClickOutside = false
-        )
-    ) {
-        BackHandler(enabled = !isSaving) {
-            requestDismiss()
+        fun persistPlaylist(generated: GeneratedMoodPlaylist, playNow: Boolean) {
+            if (isSaving || isDismissing) return
+            val excludedSet = excludedTrackIds.toSet()
+            val matchedTracks = generated.trackIds
+                .filter { it !in excludedSet }
+                .mapNotNull { trackById[it] }
+            if (matchedTracks.isEmpty()) return
+            isSaving = true
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        val newId = appContainer.createPlaylistUseCase(
+                            name = generated.title,
+                            description = generated.description
+                        )
+                        matchedTracks.forEach { t ->
+                            appContainer.addToPlaylistUseCase(newId, t.id)
+                        }
+                    }
+                    haptics.confirm()
+                    onPlaylistCreated(generated.title, matchedTracks, playNow)
+                    isSaving = false
+                    overlayDismiss()
+                } catch (t: Throwable) {
+                    isSaving = false
+                    throw t
+                }
+            }
         }
-
-        val p = enterProgress.value
 
         Box(
             modifier = Modifier
@@ -269,7 +226,7 @@ fun AiMoodPlaylistSheet(
                 ) {
                     LiquidGlassIconButton(
                         onClick = ::requestDismiss,
-                        enabled = !isSaving,
+                        enabled = !isSaving && !isDismissing,
                         modifier = Modifier.testTag("ai_playlist_close_button")
                     ) {
                         Icon(

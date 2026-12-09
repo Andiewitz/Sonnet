@@ -78,8 +78,6 @@ import com.example.presentation.theme.TintBlue
 import com.example.presentation.theme.TintSolid
 import com.example.presentation.theme.sonnetClickable
 import com.example.presentation.theme.sonnetPressScale
-import com.example.presentation.theme.staggeredEntrance
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -89,7 +87,6 @@ fun AddToPlaylistDialog(
 ) {
     val context = LocalContext.current
     val appContainer = (context.applicationContext as SonnetApplication).container
-    val coroutineScope = rememberCoroutineScope()
     val haptics = LocalSonnetHaptics.current
     val reducedMotion = LocalMotionSettings.current.reducedMotion
 
@@ -104,12 +101,12 @@ fun AddToPlaylistDialog(
 
     LaunchedEffect(isCreatingNew) {
         if (isCreatingNew) {
-            delay(160L)
             runCatching { focusRequester.requestFocus() }
         }
     }
 
     SonnetBottomSheet(onDismiss = onDismiss) { requestDismiss ->
+        val sheetCoroutineScope = rememberCoroutineScope()
         SonnetSheetHeader(
             title = if (isCreatingNew) "New Playlist" else "Add to Playlist",
             subtitle = if (isCreatingNew) "Creates playlist and adds this song" else null,
@@ -207,7 +204,7 @@ fun AddToPlaylistDialog(
                 fun submitCreateAndAdd() {
                     if (trimmed.isEmpty() || isSubmitting) return
                     isSubmitting = true
-                    coroutineScope.launch {
+                    sheetCoroutineScope.launch {
                         val createdId = appContainer.createPlaylistUseCase(trimmed)
                         if (createdId > 0L) {
                             appContainer.addToPlaylistUseCase(createdId, track.id)
@@ -382,13 +379,12 @@ fun AddToPlaylistDialog(
                                 .heightIn(max = 320.dp),
                             contentPadding = PaddingValues(vertical = 4.dp)
                         ) {
-                            itemsIndexed(playlists, key = { _, it -> it.id }) { index, playlist ->
+                            itemsIndexed(playlists, key = { _, it -> it.id }) { _, playlist ->
                                 val isConfirmed = confirmedPlaylistId == playlist.id
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .heightIn(min = 60.dp)
-                                        .staggeredEntrance(index)
                                         .sonnetClickable(
                                             scaleDown = 0.98f,
                                             hapticType = SonnetHapticType.CONFIRM,
@@ -398,11 +394,10 @@ fun AddToPlaylistDialog(
                                             if (isSubmitting) return@sonnetClickable
                                             isSubmitting = true
                                             confirmedPlaylistId = playlist.id
-                                            coroutineScope.launch {
+                                            sheetCoroutineScope.launch {
                                                 appContainer.addToPlaylistUseCase(playlist.id, track.id)
-                                                delay(if (reducedMotion) 80L else 220L)
-                                                requestDismiss()
                                             }
+                                            requestDismiss()
                                         }
                                         .padding(horizontal = 20.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically

@@ -2,13 +2,11 @@ package com.example.presentation.component
 
 import android.graphics.BitmapFactory
 import android.net.Uri
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -80,8 +78,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.palette.graphics.Palette
 import com.example.R
 import com.example.domain.model.Track
@@ -102,7 +98,6 @@ import com.example.presentation.theme.TextTertiary
 import com.example.presentation.theme.TintBlue
 import com.example.presentation.theme.sonnetPressScale
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -158,186 +153,162 @@ fun PlaylistEditorModal(
     onSave: (name: String, description: String, customCoverUri: String?, removedTrackIds: List<Long>) -> Unit,
     onRequestDelete: (() -> Unit)? = null
 ) {
-    val context = LocalContext.current
-    val focusManager = LocalFocusManager.current
-    val haptics = LocalSonnetHaptics.current
-    val reducedMotion = LocalMotionSettings.current.reducedMotion
-    val scope = rememberCoroutineScope()
-
-    val normalizedInitialCover = remember(initialCustomCoverUri) {
-        initialCustomCoverUri?.takeIf { it.isNotBlank() }
-    }
-    var playlistName by remember(initialName) { mutableStateOf(initialName) }
-    var description by remember(initialDescription) { mutableStateOf(initialDescription) }
-    var selectedCover by remember(normalizedInitialCover) {
-        mutableStateOf(initialDraftCover(normalizedInitialCover))
-    }
-    var removedTrackIds by remember { mutableStateOf<List<Long>>(emptyList()) }
-    var extractedPhotoGlow by remember { mutableStateOf<Color?>(null) }
-    var isTitleFocused by remember { mutableStateOf(false) }
     var isSaving by remember { mutableStateOf(false) }
 
-    val trimmedName = playlistName.trim()
-    val trimmedDesc = description.trim()
-    val coverChanged = when (val cover = selectedCover) {
-        DraftPlaylistCover.Auto -> normalizedInitialCover != null
-        is DraftPlaylistCover.Preset -> cover.preset.uri != normalizedInitialCover
-        is DraftPlaylistCover.ExistingPhoto -> cover.uriString != normalizedInitialCover
-        is DraftPlaylistCover.PickedPhoto -> true
-    }
-    val hasChanges = !isEditMode ||
-        trimmedName != initialName.trim() ||
-        trimmedDesc != initialDescription.trim() ||
-        coverChanged ||
-        removedTrackIds.isNotEmpty()
-    val canConfirm = trimmedName.isNotEmpty() && hasChanges && !isSaving
+    SonnetFullscreenOverlay(
+        onDismiss = onDismiss,
+        dismissEnabled = !isSaving
+    ) { isDismissing, p, overlayDismiss ->
+        val context = LocalContext.current
+        val focusManager = LocalFocusManager.current
+        val haptics = LocalSonnetHaptics.current
+        val reducedMotion = LocalMotionSettings.current.reducedMotion
+        val scope = rememberCoroutineScope()
 
-    val titleFocusRequester = remember { FocusRequester() }
-    val enterProgress = remember { Animatable(0f) }
+        val normalizedInitialCover = remember(initialCustomCoverUri) {
+            initialCustomCoverUri?.takeIf { it.isNotBlank() }
+        }
+        var playlistName by remember(initialName) { mutableStateOf(initialName) }
+        var description by remember(initialDescription) { mutableStateOf(initialDescription) }
+        var selectedCover by remember(normalizedInitialCover) {
+            mutableStateOf(initialDraftCover(normalizedInitialCover))
+        }
+        var removedTrackIds by remember { mutableStateOf<List<Long>>(emptyList()) }
+        var extractedPhotoGlow by remember { mutableStateOf<Color?>(null) }
+        var isTitleFocused by remember { mutableStateOf(false) }
 
-    val remainingTrackArtworks = remember(tracks, removedTrackIds) {
-        val removed = removedTrackIds.toSet()
-        tracks.filter { it.id !in removed }.mapNotNull { it.albumArtUri }.take(4)
-    }
+        val trimmedName = playlistName.trim()
+        val trimmedDesc = description.trim()
+        val coverChanged = when (val cover = selectedCover) {
+            DraftPlaylistCover.Auto -> normalizedInitialCover != null
+            is DraftPlaylistCover.Preset -> cover.preset.uri != normalizedInitialCover
+            is DraftPlaylistCover.ExistingPhoto -> cover.uriString != normalizedInitialCover
+            is DraftPlaylistCover.PickedPhoto -> true
+        }
+        val hasChanges = !isEditMode ||
+            trimmedName != initialName.trim() ||
+            trimmedDesc != initialDescription.trim() ||
+            coverChanged ||
+            removedTrackIds.isNotEmpty()
+        val canConfirm = trimmedName.isNotEmpty() && hasChanges && !isSaving && !isDismissing
 
-    fun requestDismiss() {
-        if (isSaving) return
-        focusManager.clearFocus()
-        scope.launch {
-            enterProgress.animateTo(
-                targetValue = 0f,
-                animationSpec = if (reducedMotion) {
-                    SonnetMotion.reducedFadeTween()
-                } else {
-                    tween(durationMillis = 220, easing = SonnetMotion.StandardEasing)
+        val titleFocusRequester = remember { FocusRequester() }
+
+        val remainingTrackArtworks = remember(tracks, removedTrackIds) {
+            val removed = removedTrackIds.toSet()
+            tracks.filter { it.id !in removed }.mapNotNull { it.albumArtUri }.take(4)
+        }
+
+        fun requestDismiss() {
+            if (isSaving || isDismissing) return
+            focusManager.clearFocus()
+            overlayDismiss()
+        }
+
+        fun submitChanges() {
+            if (!canConfirm) return
+            focusManager.clearFocus()
+            haptics.confirm()
+            val currentCover = selectedCover
+            if (currentCover is DraftPlaylistCover.PickedPhoto) {
+                isSaving = true
+                scope.launch {
+                    val persistedCoverUri = persistPickedPlaylistCover(context, currentCover.uri)
+                    if (isEditMode && normalizedInitialCover != null && normalizedInitialCover != persistedCoverUri) {
+                        withContext(Dispatchers.IO) {
+                            deleteInternalPlaylistCover(context, normalizedInitialCover)
+                        }
+                    }
+                    onSave(trimmedName, trimmedDesc, persistedCoverUri, removedTrackIds)
+                    isSaving = false
+                    overlayDismiss()
                 }
-            )
-            onDismiss()
-        }
-    }
-
-    fun submitChanges() {
-        if (!canConfirm) return
-        isSaving = true
-        focusManager.clearFocus()
-        haptics.confirm()
-        scope.launch {
-            val persistedCoverUri = when (val cover = selectedCover) {
-                DraftPlaylistCover.Auto -> null
-                is DraftPlaylistCover.Preset -> cover.preset.uri
-                is DraftPlaylistCover.ExistingPhoto -> cover.uriString
-                is DraftPlaylistCover.PickedPhoto -> persistPickedPlaylistCover(context, cover.uri)
-            }
-            if (isEditMode && normalizedInitialCover != null && normalizedInitialCover != persistedCoverUri) {
-                deleteInternalPlaylistCover(context, normalizedInitialCover)
-            }
-            onSave(trimmedName, trimmedDesc, persistedCoverUri, removedTrackIds)
-            enterProgress.animateTo(
-                targetValue = 0f,
-                animationSpec = if (reducedMotion) {
-                    SonnetMotion.reducedFadeTween()
-                } else {
-                    tween(durationMillis = 200, easing = SonnetMotion.StandardEasing)
+            } else {
+                val persistedCoverUri = when (currentCover) {
+                    DraftPlaylistCover.Auto -> null
+                    is DraftPlaylistCover.Preset -> currentCover.preset.uri
+                    is DraftPlaylistCover.ExistingPhoto -> currentCover.uriString
+                    is DraftPlaylistCover.PickedPhoto -> null
                 }
+                if (isEditMode && normalizedInitialCover != null && normalizedInitialCover != persistedCoverUri) {
+                    scope.launch(Dispatchers.IO) {
+                        deleteInternalPlaylistCover(context, normalizedInitialCover)
+                    }
+                }
+                onSave(trimmedName, trimmedDesc, persistedCoverUri, removedTrackIds)
+                overlayDismiss()
+            }
+        }
+
+        val photoPickerLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.PickVisualMedia()
+        ) { uri: Uri? ->
+            if (uri != null) {
+                haptics.tap()
+                selectedCover = DraftPlaylistCover.PickedPhoto(uri)
+            }
+        }
+
+        fun openPhotoPicker() {
+            if (isSaving || isDismissing) return
+            focusManager.clearFocus()
+            photoPickerLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
             )
-            isSaving = false
-            onDismiss()
         }
-    }
 
-    val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            haptics.tap()
-            selectedCover = DraftPlaylistCover.PickedPhoto(uri)
-        }
-    }
-
-    fun openPhotoPicker() {
-        if (isSaving) return
-        focusManager.clearFocus()
-        photoPickerLauncher.launch(
-            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-        )
-    }
-
-    LaunchedEffect(selectedCover) {
-        val sampleUri: Uri? = when (val cover = selectedCover) {
-            is DraftPlaylistCover.PickedPhoto -> cover.uri
-            is DraftPlaylistCover.ExistingPhoto -> runCatching { Uri.parse(cover.uriString) }.getOrNull()
-            else -> null
-        }
-        if (sampleUri == null) {
-            extractedPhotoGlow = null
-            return@LaunchedEffect
-        }
-        extractedPhotoGlow = withContext(Dispatchers.IO) {
-            runCatching {
-                val opts = BitmapFactory.Options().apply { inSampleSize = 8 }
-                val bmp = context.contentResolver.openInputStream(sampleUri)?.use {
-                    BitmapFactory.decodeStream(it, null, opts)
-                } ?: return@runCatching null
-                val palette = Palette.from(bmp).clearFilters().generate()
-                bmp.recycle()
-                val argb = palette.getVibrantColor(
-                    palette.getLightVibrantColor(
-                        palette.getMutedColor(
-                            palette.getDominantColor(0)
+        LaunchedEffect(selectedCover) {
+            val sampleUri: Uri? = when (val cover = selectedCover) {
+                is DraftPlaylistCover.PickedPhoto -> cover.uri
+                is DraftPlaylistCover.ExistingPhoto -> runCatching { Uri.parse(cover.uriString) }.getOrNull()
+                else -> null
+            }
+            if (sampleUri == null) {
+                extractedPhotoGlow = null
+                return@LaunchedEffect
+            }
+            extractedPhotoGlow = withContext(Dispatchers.IO) {
+                runCatching {
+                    val opts = BitmapFactory.Options().apply { inSampleSize = 8 }
+                    val bmp = context.contentResolver.openInputStream(sampleUri)?.use {
+                        BitmapFactory.decodeStream(it, null, opts)
+                    } ?: return@runCatching null
+                    val palette = Palette.from(bmp).clearFilters().generate()
+                    bmp.recycle()
+                    val argb = palette.getVibrantColor(
+                        palette.getLightVibrantColor(
+                            palette.getMutedColor(
+                                palette.getDominantColor(0)
+                            )
                         )
                     )
-                )
-                if (argb == 0) null else Color(argb)
-            }.getOrNull()
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        enterProgress.animateTo(
-            targetValue = 1f,
-            animationSpec = if (reducedMotion) {
-                SonnetMotion.reducedFadeTween()
-            } else {
-                tween(durationMillis = 300, easing = SonnetMotion.StandardEasing)
+                    if (argb == 0) null else Color(argb)
+                }.getOrNull()
             }
-        )
-        // Auto-focus keyboard only for brand-new playlists; keep Edit mode calm so cover & songs are immediately visible.
-        if (!isEditMode) {
-            delay(80L)
-            runCatching { titleFocusRequester.requestFocus() }
-        }
-    }
-
-    val targetGlowColor = when (val cover = selectedCover) {
-        DraftPlaylistCover.Auto -> DefaultAmbientColor
-        is DraftPlaylistCover.Preset -> cover.preset.ambientGlow
-        is DraftPlaylistCover.ExistingPhoto, is DraftPlaylistCover.PickedPhoto -> extractedPhotoGlow ?: TintBlue
-    }
-    val ambientGlowColor by animateColorAsState(
-        targetValue = targetGlowColor,
-        animationSpec = if (reducedMotion) SonnetMotion.reducedFadeTween() else tween(420),
-        label = "playlist_studio_ambient_glow"
-    )
-    val underlineColor by animateColorAsState(
-        targetValue = if (isTitleFocused) TintBlue else Color.White.copy(alpha = 0.22f),
-        animationSpec = if (reducedMotion) SonnetMotion.reducedFadeTween() else SonnetMotion.stateTween(),
-        label = "playlist_studio_underline"
-    )
-
-    Dialog(
-        onDismissRequest = ::requestDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-            dismissOnBackPress = !isSaving,
-            dismissOnClickOutside = false
-        )
-    ) {
-        BackHandler(enabled = !isSaving) {
-            requestDismiss()
         }
 
-        val p = enterProgress.value
+        LaunchedEffect(Unit) {
+            // Auto-focus keyboard immediately for brand-new playlists; keep Edit mode calm so cover & songs are immediately visible.
+            if (!isEditMode) {
+                runCatching { titleFocusRequester.requestFocus() }
+            }
+        }
+
+        val targetGlowColor = when (val cover = selectedCover) {
+            DraftPlaylistCover.Auto -> DefaultAmbientColor
+            is DraftPlaylistCover.Preset -> cover.preset.ambientGlow
+            is DraftPlaylistCover.ExistingPhoto, is DraftPlaylistCover.PickedPhoto -> extractedPhotoGlow ?: TintBlue
+        }
+        val ambientGlowColor by animateColorAsState(
+            targetValue = targetGlowColor,
+            animationSpec = if (reducedMotion) SonnetMotion.reducedFadeTween() else tween(420),
+            label = "playlist_studio_ambient_glow"
+        )
+        val underlineColor by animateColorAsState(
+            targetValue = if (isTitleFocused) TintBlue else Color.White.copy(alpha = 0.22f),
+            animationSpec = if (reducedMotion) SonnetMotion.reducedFadeTween() else SonnetMotion.stateTween(),
+            label = "playlist_studio_underline"
+        )
 
         Box(
             modifier = Modifier
@@ -400,7 +371,7 @@ fun PlaylistEditorModal(
                 ) {
                     LiquidGlassIconButton(
                         onClick = ::requestDismiss,
-                        enabled = !isSaving,
+                        enabled = !isSaving && !isDismissing,
                         modifier = Modifier.testTag("library_create_playlist_close")
                     ) {
                         Icon(
@@ -747,7 +718,7 @@ fun PlaylistEditorModal(
                     if (isEditMode && onRequestDelete != null) {
                         Spacer(modifier = Modifier.height(28.dp))
                         EditPlaylistDeleteFooter(
-                            enabled = !isSaving,
+                            enabled = !isSaving && !isDismissing,
                             onDeleteClick = onRequestDelete
                         )
                     }

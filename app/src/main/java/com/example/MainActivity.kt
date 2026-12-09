@@ -52,6 +52,9 @@ import com.example.presentation.screen.search.SearchScreen
 import com.example.presentation.screen.settings.PatchNotesScreen
 import com.example.presentation.screen.settings.ROUTE_PATCH_NOTES
 import com.example.presentation.screen.settings.SettingsScreen
+import com.example.presentation.component.LocalSonnetOverlayHost
+import com.example.presentation.component.SonnetOverlayHostContainer
+import com.example.presentation.component.SonnetOverlayHostState
 import com.example.presentation.theme.AppTheme
 import com.example.presentation.theme.BgPrimary
 import com.example.presentation.theme.SonnetMotion
@@ -162,24 +165,16 @@ class MainActivity : ComponentActivity() {
                 var isDraggingNowPlaying by remember { mutableStateOf(false) }
                 var hasCrossedDismissThreshold by remember { mutableStateOf(false) }
 
-                LaunchedEffect(isNowPlayingOpen) {
-                    if (!isNowPlayingOpen) {
-                        nowPlayingDragOffsetY = 0f
-                        isDraggingNowPlaying = false
-                        hasCrossedDismissThreshold = false
-                    }
-                }
-
                 val density = androidx.compose.ui.platform.LocalDensity.current
                 val dismissThresholdPx = with(density) { 140.dp.toPx() }
                 val maxDragRangePx = with(density) { 520.dp.toPx() }
 
                 val effectiveDragOffsetYState = animateFloatAsState(
-                    targetValue = if (isDraggingNowPlaying) nowPlayingDragOffsetY else 0f,
-                    animationSpec = if (isDraggingNowPlaying) {
+                    targetValue = if (isDraggingNowPlaying || !isNowPlayingOpen) nowPlayingDragOffsetY else 0f,
+                    animationSpec = if (isDraggingNowPlaying || !isNowPlayingOpen || reducedMotion) {
                         androidx.compose.animation.core.snap()
                     } else {
-                        SonnetMotion.flexSpring()
+                        SonnetMotion.appleSheetExitTween()
                     },
                     label = "now_playing_drag_y"
                 )
@@ -188,11 +183,10 @@ class MainActivity : ComponentActivity() {
                     targetValue = if (isNowPlayingOpen) 0.96f else 1.0f,
                     animationSpec = if (reducedMotion) {
                         SonnetMotion.reducedFadeTween()
+                    } else if (isNowPlayingOpen) {
+                        SonnetMotion.appleSheetEnterTween()
                     } else {
-                        tween(
-                            durationMillis = if (isNowPlayingOpen) 250 else 220,
-                            easing = if (isNowPlayingOpen) SnappyDecelerateEasing else SnappyAccelerateEasing
-                        )
+                        SonnetMotion.appleSheetExitTween()
                     },
                     label = "background_scale"
                 )
@@ -201,16 +195,30 @@ class MainActivity : ComponentActivity() {
                     targetValue = if (isNowPlayingOpen) 0.45f else 0.0f,
                     animationSpec = if (reducedMotion) {
                         SonnetMotion.reducedFadeTween()
+                    } else if (isNowPlayingOpen) {
+                        SonnetMotion.appleSheetEnterTween()
                     } else {
-                        tween(
-                            durationMillis = if (isNowPlayingOpen) 250 else 220,
-                            easing = if (isNowPlayingOpen) SnappyDecelerateEasing else SnappyAccelerateEasing
-                        )
+                        SonnetMotion.appleSheetExitTween()
                     },
                     label = "scrim_alpha"
                 )
                 val showScrim by remember {
                     derivedStateOf { baseScrimAlphaState.value > 0.001f }
+                }
+
+                LaunchedEffect(isNowPlayingOpen) {
+                    if (isNowPlayingOpen) {
+                        nowPlayingDragOffsetY = 0f
+                        isDraggingNowPlaying = false
+                        hasCrossedDismissThreshold = false
+                    }
+                }
+                LaunchedEffect(isNowPlayingOpen, showScrim) {
+                    if (!isNowPlayingOpen && !showScrim) {
+                        nowPlayingDragOffsetY = 0f
+                        isDraggingNowPlaying = false
+                        hasCrossedDismissThreshold = false
+                    }
                 }
                 val isBackgroundOccluded by remember(isNowPlayingOpen, isDraggingNowPlaying) {
                     derivedStateOf {
@@ -221,6 +229,9 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                val sheetOverlayHostState = remember { SonnetOverlayHostState() }
+
+                CompositionLocalProvider(LocalSonnetOverlayHost provides sheetOverlayHostState) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -508,8 +519,6 @@ class MainActivity : ComponentActivity() {
                         isNowPlayingOpen = isNowPlayingOpen,
                         reducedMotion = reducedMotion,
                         effectiveDragOffsetYState = effectiveDragOffsetYState,
-                        snappyDecelerateEasing = SnappyDecelerateEasing,
-                        snappyAccelerateEasing = SnappyAccelerateEasing,
                         onClose = { isNowPlayingOpen = false },
                         onNavigateToAlbum = { albumTitle ->
                             isNowPlayingOpen = false
@@ -547,6 +556,13 @@ class MainActivity : ComponentActivity() {
                         }
                     )
 
+                    SonnetOverlayHostContainer(
+                        hostState = sheetOverlayHostState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .zIndex(92f)
+                    )
+
                     SnackbarHost(
                         hostState = rootSnackbarHostState,
                         modifier = Modifier
@@ -567,6 +583,7 @@ class MainActivity : ComponentActivity() {
                             .align(Alignment.TopEnd)
                             .zIndex(99f)
                     )
+                }
                 }
             }
         }
@@ -627,8 +644,6 @@ private fun NowPlayingOverlayHost(
     isNowPlayingOpen: Boolean,
     reducedMotion: Boolean,
     effectiveDragOffsetYState: State<Float>,
-    snappyDecelerateEasing: androidx.compose.animation.core.Easing,
-    snappyAccelerateEasing: androidx.compose.animation.core.Easing,
     onClose: () -> Unit,
     onNavigateToAlbum: (String) -> Unit,
     onNavigateToArtist: (String) -> Unit,
@@ -645,7 +660,7 @@ private fun NowPlayingOverlayHost(
         } else {
             slideInVertically(
                 initialOffsetY = { fullHeight -> fullHeight },
-                animationSpec = tween(260, easing = snappyDecelerateEasing)
+                animationSpec = SonnetMotion.appleSheetEnterTween()
             )
         },
         exit = if (reducedMotion) {
@@ -653,7 +668,7 @@ private fun NowPlayingOverlayHost(
         } else {
             slideOutVertically(
                 targetOffsetY = { fullHeight -> fullHeight },
-                animationSpec = tween(220, easing = snappyAccelerateEasing)
+                animationSpec = SonnetMotion.appleSheetExitTween()
             )
         },
         modifier = Modifier.fillMaxSize()
