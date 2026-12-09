@@ -439,5 +439,15 @@ class PerformanceOptimizationsTest {
                 normalizeVolumeEnabled = false
             )
         )
+        // Seamless PCM pipeline is enabled by default so menu switches never toggle offload mid-song
+        org.junit.Assert.assertFalse(com.example.debug.PerfDiagnostics.hardwareOffloadEnabled.value)
+        org.junit.Assert.assertFalse(
+            com.example.player.AudioPlayer.shouldEnableAudioOffload(
+                diagnosticOffloadEnabled = com.example.debug.PerfDiagnostics.hardwareOffloadEnabled.value,
+                spectrumCollectorCount = 0,
+                hasActiveEqEffects = false,
+                normalizeVolumeEnabled = false
+            )
+        )
     }
 }

@@ -71,6 +71,7 @@ import com.example.presentation.component.AlbumArt
 import com.example.presentation.component.TrackActionSheet
 import com.example.presentation.component.TrackItem
 import com.example.presentation.theme.BgPrimary
+import com.example.presentation.theme.appleTopRubberBandOverscroll
 import com.example.presentation.theme.CuratedTitleStyle
 import com.example.presentation.theme.GlassBg
 import com.example.presentation.theme.LocalMotionSettings
@@ -294,7 +295,9 @@ fun SearchScreen(
                             }
                         } else {
                             LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .appleTopRubberBandOverscroll(),
                                 contentPadding = PaddingValues(bottom = 164.dp)
                             ) {
                                 if (matchedArtists.isNotEmpty()) {
@@ -455,7 +458,9 @@ fun SearchScreen(
                         }
                     } else {
                         LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .appleTopRubberBandOverscroll(),
                             contentPadding = PaddingValues(top = 8.dp, bottom = 164.dp)
                         ) {
                             item {

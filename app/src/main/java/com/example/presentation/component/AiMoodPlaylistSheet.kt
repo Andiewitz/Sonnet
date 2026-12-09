@@ -768,9 +768,12 @@ private fun GeneratedMixPreviewCard(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             val canSave = remaining.isNotEmpty() && !isSaving
+            val saveInteraction = remember { MutableInteractionSource() }
+            val savePlayInteraction = remember { MutableInteractionSource() }
             Button(
                 onClick = onSave,
                 enabled = canSave,
+                interactionSource = saveInteraction,
                 shape = PillShape,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Surface2,
@@ -781,6 +784,7 @@ private fun GeneratedMixPreviewCard(
                 modifier = Modifier
                     .weight(1f)
                     .height(48.dp)
+                    .sonnetPressScale(saveInteraction, scaleDown = 0.93f, enabled = canSave)
                     .testTag("ai_playlist_save_button")
             ) {
                 Text(
@@ -791,6 +795,7 @@ private fun GeneratedMixPreviewCard(
             Button(
                 onClick = onSaveAndPlay,
                 enabled = canSave,
+                interactionSource = savePlayInteraction,
                 shape = PillShape,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = TextPrimary,
@@ -801,6 +806,7 @@ private fun GeneratedMixPreviewCard(
                 modifier = Modifier
                     .weight(1.25f)
                     .height(48.dp)
+                    .sonnetPressScale(savePlayInteraction, scaleDown = 0.93f, enabled = canSave)
                     .testTag("ai_playlist_save_play_button")
             ) {
                 Text(

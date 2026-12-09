@@ -35,7 +35,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -57,7 +56,6 @@ class AudioPlayer(
     private val _normalizeVolumeEnabled = MutableStateFlow(false)
 
     companion object {
-        internal const val OFFLOAD_REENABLE_DEBOUNCE_MS = 400L
 
         internal fun buildAudioOffloadPreferences(
             enableOffload: Boolean
@@ -111,7 +109,6 @@ class AudioPlayer(
     val spectrumFlow: StateFlow<SpectrumFrame> = spectrumProcessor.spectrumFlow
     val spectrumSubscriptionCount: StateFlow<Int> get() = spectrumProcessor.subscriptionCount
     private var isHardwareOffloadEnabled: Boolean? = null
-    private var offloadToggleJob: Job? = null
 
     @OptIn(UnstableApi::class)
     private val renderersFactory = object : DefaultRenderersFactory(context) {
@@ -293,8 +290,9 @@ class AudioPlayer(
 
     init {
         setupPlayer()
-        applyAudioOffloadMode(enableOffload = true)
-        observeSpectrumCollectorsForOffload()
+        // Keep playback on the unified 16-bit PCM pipeline so opening Live PCM or Equalizer
+        // never forces an AudioTrack teardown/rebuild cutout mid-song.
+        applyAudioOffloadMode(enableOffload = PerfDiagnostics.hardwareOffloadEnabled.value)
 
         // Restore saved preferences
         scope.launch {
@@ -330,48 +328,8 @@ class AudioPlayer(
         }
     }
 
-    private fun observeSpectrumCollectorsForOffload() {
-        scope.launch {
-            combine(
-                spectrumProcessor.subscriptionCount,
-                equalizerManager.hasActiveEffects,
-                _normalizeVolumeEnabled,
-                PerfDiagnostics.hardwareOffloadEnabled
-            ) { collectorCount, hasActiveEq, normalizeOn, diagOffload ->
-                shouldEnableAudioOffload(
-                    diagnosticOffloadEnabled = diagOffload,
-                    spectrumCollectorCount = collectorCount,
-                    hasActiveEqEffects = hasActiveEq,
-                    normalizeVolumeEnabled = normalizeOn
-                )
-            }.collect { wantOffload ->
-                if (!wantOffload) {
-                    offloadToggleJob?.cancel()
-                    offloadToggleJob = null
-                    applyAudioOffloadMode(enableOffload = false)
-                } else {
-                    offloadToggleJob?.cancel()
-                    offloadToggleJob = scope.launch {
-                        delay(OFFLOAD_REENABLE_DEBOUNCE_MS)
-                        val stillWantOffload = shouldEnableAudioOffload(
-                            diagnosticOffloadEnabled = PerfDiagnostics.hardwareOffloadEnabled.value,
-                            spectrumCollectorCount = spectrumProcessor.subscriptionCount.value,
-                            hasActiveEqEffects = equalizerManager.hasActiveEffects.value,
-                            normalizeVolumeEnabled = _normalizeVolumeEnabled.value
-                        )
-                        if (stillWantOffload) {
-                            applyAudioOffloadMode(enableOffload = true)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     fun setDiagnosticOffloadEnabled(enabled: Boolean) {
         PerfDiagnostics.hardwareOffloadEnabled.value = enabled
-        offloadToggleJob?.cancel()
-        offloadToggleJob = null
         val shouldEnable = shouldEnableAudioOffload(
             diagnosticOffloadEnabled = enabled,
             spectrumCollectorCount = spectrumProcessor.subscriptionCount.value,
@@ -859,8 +817,6 @@ class AudioPlayer(
 
     fun release() {
         flushListeningSession(forceCompleted = false)
-        offloadToggleJob?.cancel()
-        offloadToggleJob = null
         spectrumProcessor.release()
         stopProgressTracker()
         fadeController.cancelAndRestore()

@@ -1,10 +1,11 @@
 package com.example.presentation.component
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -28,9 +29,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlin.math.abs
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -111,12 +116,34 @@ fun AppBottomNavigationBar(
                     .padding(horizontal = 6.dp, vertical = 4.dp)
             ) {
                 val slotWidth = maxWidth / 3f
-                val targetOffset = if (selectedTabIndex >= 0) slotWidth * selectedTabIndex else 0.dp
-                val pillOffsetXState = animateDpAsState(
-                    targetValue = targetOffset,
-                    animationSpec = if (reducedMotion) SonnetMotion.reducedFadeTween() else SonnetMotion.flexSpring(),
-                    label = "tab_pill_offset"
-                )
+                val pillPos = remember {
+                    Animatable(if (selectedTabIndex >= 0) selectedTabIndex.toFloat() else 0f)
+                }
+                var fromTabPos by remember {
+                    mutableFloatStateOf(if (selectedTabIndex >= 0) selectedTabIndex.toFloat() else 0f)
+                }
+                var toTabPos by remember {
+                    mutableFloatStateOf(if (selectedTabIndex >= 0) selectedTabIndex.toFloat() else 0f)
+                }
+
+                LaunchedEffect(selectedTabIndex, reducedMotion) {
+                    if (selectedTabIndex < 0) return@LaunchedEffect
+                    val target = selectedTabIndex.toFloat()
+                    fromTabPos = pillPos.value
+                    toTabPos = target
+                    if (reducedMotion) {
+                        pillPos.snapTo(target)
+                    } else {
+                        pillPos.animateTo(
+                            targetValue = target,
+                            animationSpec = spring(
+                                dampingRatio = 0.56f,
+                                stiffness = 350f
+                            )
+                        )
+                    }
+                }
+
                 val pillAlphaState = animateFloatAsState(
                     targetValue = if (selectedTabIndex >= 0) 1f else 0f,
                     animationSpec = if (reducedMotion) SonnetMotion.reducedFadeTween() else SonnetMotion.stateTween(),
@@ -125,14 +152,31 @@ fun AppBottomNavigationBar(
                 val showPill by remember { derivedStateOf { pillAlphaState.value > 0.01f } }
 
                 if (showPill) {
+                    val transform = computeNavPillTransform(
+                        currentPos = pillPos.value,
+                        fromPos = fromTabPos,
+                        toPos = toTabPos,
+                        reducedMotion = reducedMotion
+                    )
                     Box(
                         modifier = Modifier
-                            .offset { IntOffset(pillOffsetXState.value.roundToPx(), 0) }
+                            .offset {
+                                IntOffset((slotWidth * transform.offsetSlots).roundToPx(), 0)
+                            }
                             .width(slotWidth)
                             .fillMaxHeight()
-                            .graphicsLayer { alpha = pillAlphaState.value }
+                            .graphicsLayer {
+                                alpha = pillAlphaState.value
+                                scaleX = transform.scaleX
+                                scaleY = transform.scaleY
+                            }
                             .clip(PillShape)
-                            .background(Color.White.copy(alpha = 0.09f))
+                            .background(Color.White.copy(alpha = 0.11f + transform.travelIntensity * 0.05f))
+                            .border(
+                                width = 0.75.dp,
+                                color = Color.White.copy(alpha = 0.10f + transform.travelIntensity * 0.10f),
+                                shape = PillShape
+                            )
                     )
                 }
 
@@ -295,4 +339,63 @@ private fun GlassNavItem(
             overflow = TextOverflow.Ellipsis
         )
     }
+}
+
+internal data class NavPillTransform(
+    val offsetSlots: Float,
+    val scaleX: Float,
+    val scaleY: Float,
+    val travelIntensity: Float
+)
+
+/**
+ * Computes Liquid Glass bottom navbar pill transform using:
+ * - Gaussian bell-curve elongation mid-travel (wider on 2-tab jumps), and
+ * - subtle compression cushion when the underdamped spring overshoots past the destination tab.
+ */
+internal fun computeNavPillTransform(
+    currentPos: Float,
+    fromPos: Float,
+    toPos: Float,
+    reducedMotion: Boolean = false
+): NavPillTransform {
+    if (reducedMotion) {
+        return NavPillTransform(
+            offsetSlots = currentPos.coerceIn(0f, 2f),
+            scaleX = 1f,
+            scaleY = 1f,
+            travelIntensity = 0f
+        )
+    }
+
+    val span = toPos - fromPos
+    val absSpan = abs(span)
+    val travelIntensity = if (absSpan > 0.01f) {
+        val rawProgress = (currentPos - fromPos) / span
+        if (rawProgress in 0f..1f) bellCurveStretch(rawProgress, sigma = 0.24f) else 0f
+    } else {
+        0f
+    }
+
+    // Extra elongation for 2-tab hops (Home <-> Settings)
+    val hopScale = if (absSpan > 1.25f) 0.24f else 0.15f
+    val overshoot = if (absSpan > 0.01f) {
+        val rawProgress = (currentPos - fromPos) / span
+        if (rawProgress > 1f) ((rawProgress - 1f) * absSpan).coerceAtMost(0.22f)
+        else if (rawProgress < 0f) (-rawProgress * absSpan).coerceAtMost(0.22f)
+        else 0f
+    } else {
+        0f
+    }
+
+    val clampedOffset = currentPos.coerceIn(-0.08f, 2.08f)
+    val scaleX = (1f + travelIntensity * hopScale - overshoot * 0.24f).coerceIn(0.92f, 1.28f)
+    val scaleY = (1f - travelIntensity * 0.09f + overshoot * 0.10f).coerceIn(0.89f, 1.05f)
+
+    return NavPillTransform(
+        offsetSlots = clampedOffset,
+        scaleX = scaleX,
+        scaleY = scaleY,
+        travelIntensity = travelIntensity
+    )
 }

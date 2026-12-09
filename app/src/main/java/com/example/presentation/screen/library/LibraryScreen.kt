@@ -79,6 +79,7 @@ import com.example.presentation.component.TrackActionSheet
 import com.example.presentation.component.TrackItem
 import com.example.presentation.component.deleteInternalPlaylistCover
 import com.example.presentation.theme.BgPrimary
+import com.example.presentation.theme.appleTopRubberBandOverscroll
 import com.example.presentation.theme.LiquidGlassIconButton
 import com.example.presentation.theme.LocalMotionSettings
 import com.example.presentation.theme.LocalSonnetHaptics
@@ -477,7 +478,9 @@ private fun LibraryHomeContent(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .appleTopRubberBandOverscroll(),
         contentPadding = PaddingValues(top = 24.dp, bottom = 164.dp)
     ) {
         item(key = "home_header") {
@@ -701,7 +704,9 @@ private fun LibraryCategoryDrillDown(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .appleTopRubberBandOverscroll(),
         contentPadding = PaddingValues(top = 12.dp, bottom = 164.dp)
     ) {
         item(key = "drilldown_topbar") {

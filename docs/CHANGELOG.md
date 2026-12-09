@@ -3,11 +3,20 @@
 All notable changes to Sonnet are documented here, ordered newest first.
 See [VERSIONING.md](VERSIONING.md) for version naming rules.
 
+## [1.1.1] - 2026-12-09
+
+### Fixed
+- Eliminated 1-second audio cutouts when opening or closing Live PCM, Equalizer, and other menus by keeping playback continuously on the seamless 16-bit PCM audio pipeline instead of toggling hardware offload mid-playback.
+
 ## [1.1.0] - 2026-12-08
 
 ### Added
-- Borderless **"Play your first song"** empty state directly on the Home background with an **All Songs** button until your first play, replacing indefinite loading skeletons.
+- First-launch Home state (**"Your music is ready"**) directly on the background with a large icon and **`#0071E3` Browse All Songs** pill button until your first play, replacing indefinite loading skeletons.
 - Mandatory **All Songs** entry pinned across both Playlists (Home and Library) and Albums (Library and Album Detail).
+- Custom `51×31dp` elastic toggle switches across Settings, Equalizer, and Developer HUD with hold widening, Gaussian bell-curve squash-and-stretch, underdamped spring overshoot, and drag support.
+
+### Changed
+- Upgraded primary pill buttons app-wide with two-stage spring press compression, minimum quick-tap dip, and underdamped release rebound.
 
 ## [1.0.1] - 2026-12-07
 

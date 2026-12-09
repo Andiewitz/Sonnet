@@ -93,7 +93,7 @@ import kotlin.math.roundToInt
 object PerfDiagnostics {
     val lockPeakRefreshRate = MutableStateFlow(false)
     val bypassPcmProcessor = MutableStateFlow(false)
-    val hardwareOffloadEnabled = MutableStateFlow(true)
+    val hardwareOffloadEnabled = MutableStateFlow(false)
     val progressTickerEnabled = MutableStateFlow(true)
     val infiniteAnimsEnabled = MutableStateFlow(true)
 
@@ -776,17 +776,10 @@ private fun DiagnosticToggleRow(
             modifier = Modifier.weight(1f)
         )
         Spacer(modifier = Modifier.width(8.dp))
-        Switch(
+        com.example.presentation.component.SonnetSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            modifier = Modifier.scale(0.72f),
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = TintBlue,
-                uncheckedThumbColor = TextSecondary,
-                uncheckedTrackColor = Surface2,
-                uncheckedBorderColor = SeparatorColor
-            )
+            modifier = Modifier.scale(0.72f)
         )
     }
 }

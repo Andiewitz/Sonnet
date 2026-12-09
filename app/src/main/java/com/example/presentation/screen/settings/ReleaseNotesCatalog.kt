@@ -13,12 +13,22 @@ data class ReleaseNote(
 object ReleaseNotesCatalog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
-            version = "1.1.0",
-            date = "Dec 8, 2026",
+            version = "1.1.1",
+            date = "Dec 9, 2026",
             isCurrent = true,
             changes = listOf(
+                "Fixed 1-second audio cutouts when switching into or out of Live PCM, Equalizer, and playback menus by keeping playback locked on a seamless 16-bit PCM audio pipeline instead of toggling hardware offload mid-song."
+            )
+        ),
+        ReleaseNote(
+            version = "1.1.0",
+            date = "Dec 8, 2026",
+            isCurrent = false,
+            changes = listOf(
                 "Added a clean first-launch Home state (\"Your music is ready\") with a Browse All Songs button before your first play, replacing idle loading skeletons.",
-                "Added All Songs as a mandatory, always-available Album and Playlist across Home and Library."
+                "Added All Songs as a mandatory, always-available Album and Playlist across Home and Library.",
+                "Upgraded primary pill buttons with physical spring press compression and subtle overshoot rebound on release.",
+                "Replaced toggle switches with custom elastic switches that widen on hold, stretch along a bell curve while sliding, overshoot softly before settling, and support dragging."
             )
         ),
         ReleaseNote(

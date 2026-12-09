@@ -60,6 +60,7 @@ import com.example.presentation.component.TrackActionSheet
 import com.example.presentation.component.TrackItem
 import com.example.presentation.theme.ArtShadow
 import com.example.presentation.theme.BgPrimary
+import com.example.presentation.theme.appleTopRubberBandOverscroll
 import com.example.presentation.theme.LiquidGlassSurface
 import com.example.presentation.theme.LocalSonnetHaptics
 import com.example.presentation.theme.MonoTextStyle
@@ -133,7 +134,8 @@ fun AlbumDetailScreen(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 600.dp),
+                    .widthIn(max = 600.dp)
+                    .appleTopRubberBandOverscroll(),
                 contentPadding = PaddingValues(top = 8.dp, bottom = 128.dp)
             ) {
                 item(key = "album_top_bar") {

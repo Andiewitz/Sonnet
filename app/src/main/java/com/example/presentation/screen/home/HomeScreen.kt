@@ -79,6 +79,7 @@ import com.example.presentation.component.TrackActionSheet
 import com.example.presentation.component.TrackItem
 import com.example.presentation.component.TrackItemSkeleton
 import com.example.presentation.theme.BgPrimary
+import com.example.presentation.theme.appleTopRubberBandOverscroll
 import com.example.presentation.theme.CuratedTitleStyle
 import com.example.presentation.theme.LiquidGlassIconButton
 import com.example.presentation.theme.LocalMotionSettings
@@ -94,9 +95,11 @@ import com.example.presentation.theme.SonnetMotion
 import java.util.Calendar
 import com.example.presentation.theme.Surface1
 import com.example.presentation.theme.Surface2
+import com.example.presentation.theme.OnTintSolid
 import com.example.presentation.theme.TextPrimary
 import com.example.presentation.theme.TextSecondary
 import com.example.presentation.theme.TintBlue
+import com.example.presentation.theme.TintSolid
 import com.example.presentation.theme.asCuratedTitle
 import com.example.presentation.theme.sonnetClickable
 import com.example.presentation.theme.sonnetPressScale
@@ -154,7 +157,8 @@ fun HomeScreen(navController: NavController) {
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
-                        .widthIn(max = 600.dp),
+                        .widthIn(max = 600.dp)
+                        .appleTopRubberBandOverscroll(),
                     contentPadding = PaddingValues(top = 24.dp, bottom = 164.dp)
                 ) {
                     item {
@@ -256,7 +260,7 @@ fun HomeScreen(navController: NavController) {
                                     imageVector = SonnetIcons.MusicNote,
                                     contentDescription = null,
                                     tint = TextSecondary,
-                                    modifier = Modifier.size(96.dp)
+                                    modifier = Modifier.size(116.dp)
                                 )
                                 Spacer(modifier = Modifier.height(24.dp))
                                 Text(
@@ -278,6 +282,7 @@ fun HomeScreen(navController: NavController) {
                                     modifier = Modifier.widthIn(max = 280.dp)
                                 )
                                 Spacer(modifier = Modifier.height(28.dp))
+                                val browseInteraction = remember { MutableInteractionSource() }
                                 Button(
                                     onClick = {
                                         haptics.perform(SonnetHapticType.TAP)
@@ -285,20 +290,22 @@ fun HomeScreen(navController: NavController) {
                                             "playlist/$ALL_SONGS_PLAYLIST_ID?name=${Uri.encode(ALL_SONGS_TITLE)}"
                                         )
                                     },
+                                    interactionSource = browseInteraction,
                                     shape = PillShape,
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = TextPrimary,
-                                        contentColor = BgPrimary
+                                        containerColor = TintSolid,
+                                        contentColor = OnTintSolid
                                     ),
                                     contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp),
                                     modifier = Modifier
                                         .heightIn(min = 52.dp)
+                                        .sonnetPressScale(browseInteraction, scaleDown = 0.92f)
                                         .testTag("home_play_first_song_button")
                                 ) {
                                     Icon(
                                         imageVector = SonnetIcons.PlayFilled,
                                         contentDescription = null,
-                                        tint = BgPrimary,
+                                        tint = OnTintSolid,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))

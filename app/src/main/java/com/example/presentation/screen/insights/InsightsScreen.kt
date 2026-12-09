@@ -55,6 +55,7 @@ import com.example.SonnetApplication
 import com.example.domain.analytics.ListeningInsightsAggregator
 import com.example.presentation.component.AlbumArt
 import com.example.presentation.theme.BgPrimary
+import com.example.presentation.theme.appleTopRubberBandOverscroll
 import com.example.presentation.theme.LiquidGlassIconButton
 import com.example.presentation.theme.LocalSonnetHaptics
 import com.example.presentation.theme.MonoTextStyle
@@ -105,7 +106,8 @@ fun InsightsScreen(navController: NavController) {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 600.dp),
+                    .widthIn(max = 600.dp)
+                    .appleTopRubberBandOverscroll(),
                 contentPadding = PaddingValues(top = 12.dp, bottom = 140.dp)
             ) {
                 // Header with Apple-style circular Back button

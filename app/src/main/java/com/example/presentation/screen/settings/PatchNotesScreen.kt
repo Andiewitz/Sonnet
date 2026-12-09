@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import com.example.R
 import com.example.presentation.theme.BgPrimary
+import com.example.presentation.theme.appleTopRubberBandOverscroll
 import com.example.presentation.theme.LiquidGlassIconButton
 import com.example.presentation.theme.MonoTextStyle
 import com.example.presentation.theme.SeparatorColor
@@ -104,6 +105,7 @@ internal fun PatchNotesContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
+                        .appleTopRubberBandOverscroll()
                         .testTag("patch_notes_list"),
                     contentPadding = PaddingValues(
                         start = 20.dp,

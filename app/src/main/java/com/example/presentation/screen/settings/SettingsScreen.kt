@@ -83,6 +83,7 @@ import com.example.presentation.component.SonnetBottomSheet
 import com.example.presentation.component.SonnetSheetHeader
 import com.example.presentation.component.SonnetSheetTextField
 import com.example.presentation.theme.BgPrimary
+import com.example.presentation.theme.appleTopRubberBandOverscroll
 import com.example.presentation.theme.LocalMotionSettings
 import com.example.presentation.theme.LocalSonnetHaptics
 import com.example.presentation.theme.MonoTextStyle
@@ -172,7 +173,8 @@ fun SettingsScreen(navController: NavController) {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 600.dp),
+                    .widthIn(max = 600.dp)
+                    .appleTopRubberBandOverscroll(),
                 contentPadding = PaddingValues(top = 24.dp, bottom = 164.dp)
             ) {
                 item {
@@ -882,19 +884,12 @@ private fun SettingsSwitchRow(
 
         Spacer(modifier = Modifier.width(12.dp))
 
-        Switch(
+        com.example.presentation.component.SonnetSwitch(
             checked = checked,
             onCheckedChange = { next ->
                 haptics.toggle(next)
                 onCheckedChange(next)
-            },
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = TintBlue,
-                uncheckedThumbColor = TextSecondary,
-                uncheckedTrackColor = Surface2,
-                uncheckedBorderColor = SeparatorColor
-            )
+            }
         )
     }
 }

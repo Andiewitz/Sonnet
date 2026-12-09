@@ -148,19 +148,12 @@ fun EqualizerBottomSheet(
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Switch(
+                SonnetSwitch(
                     checked = isEnabled,
                     onCheckedChange = { enabled ->
                         haptics.toggle(enabled)
                         equalizerManager.setEnabled(enabled)
                     },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = TintBlue,
-                        uncheckedThumbColor = TextSecondary,
-                        uncheckedTrackColor = Surface2,
-                        uncheckedBorderColor = SeparatorColor
-                    ),
                     modifier = Modifier.testTag("eq_enable_switch")
                 )
                 Spacer(modifier = Modifier.width(4.dp))

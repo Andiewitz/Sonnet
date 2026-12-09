@@ -59,6 +59,7 @@ import com.example.presentation.component.AlbumArt
 import com.example.presentation.component.TrackActionSheet
 import com.example.presentation.component.TrackItem
 import com.example.presentation.theme.BgPrimary
+import com.example.presentation.theme.appleTopRubberBandOverscroll
 import com.example.presentation.theme.LiquidGlassSurface
 import com.example.presentation.theme.LocalSonnetHaptics
 import com.example.presentation.theme.MonoTextStyle
@@ -127,7 +128,8 @@ fun ArtistDetailScreen(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 600.dp),
+                    .widthIn(max = 600.dp)
+                    .appleTopRubberBandOverscroll(),
                 contentPadding = PaddingValues(bottom = 128.dp)
             ) {
                 // Full-bleed Artist Hero fading seamlessly into the page tint (Section 10)

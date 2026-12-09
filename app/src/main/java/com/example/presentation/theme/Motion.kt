@@ -110,8 +110,34 @@ object SonnetMotion {
     val FlexEasing = CubicBezierEasing(0.34f, 1.3f, 0.64f, 1.0f)
 
     fun <T> pressSpring(): SpringSpec<T> = spring(
-        dampingRatio = 0.78f,
-        stiffness = 700f
+        dampingRatio = 0.85f,
+        stiffness = 950f
+    )
+
+    /**
+     * WWDC23-calibrated release rebound spring (response ≈ 0.28s, dampingFraction = 0.54)
+     * that softly overshoots past 1.0x before settling for physical tactile feedback.
+     */
+    fun <T> buttonReleaseSpring(): SpringSpec<T> = spring(
+        dampingRatio = 0.54f,
+        stiffness = 500f
+    )
+
+    /**
+     * Underdamped iOS-style switch travel spring (response ≈ 0.34s, dampingFraction = 0.56)
+     * producing a natural overshoot cushion at the track boundary.
+     */
+    fun <T> switchTravelSpring(): SpringSpec<T> = spring(
+        dampingRatio = 0.56f,
+        stiffness = 340f
+    )
+
+    /**
+     * Crisp spring for thumb press-and-hold widening before a switch slides.
+     */
+    fun <T> switchHoldSpring(): SpringSpec<T> = spring(
+        dampingRatio = 0.72f,
+        stiffness = 750f
     )
 
     fun <T> flexSpring(): SpringSpec<T> = spring(
@@ -141,48 +167,55 @@ object SonnetMotion {
 }
 
 /**
- * Applies crisp Liquid Glass press compression driven by an existing InteractionSource.
+ * Applies physical Apple-style spring press compression & overshoot rebound.
  */
 fun Modifier.sonnetPressScale(
     interactionSource: MutableInteractionSource,
-    scaleDown: Float = 0.97f,
-    enabled: Boolean = true
+    scaleDown: Float = 0.96f,
+    enabled: Boolean = true,
+    bounceOnRelease: Boolean = true
 ): Modifier = this then PressScaleElement(
     interactionSource = interactionSource,
     scaleDown = scaleDown,
-    enabled = enabled
+    enabled = enabled,
+    bounceOnRelease = bounceOnRelease
 )
 
 private data class PressScaleElement(
     val interactionSource: MutableInteractionSource,
     val scaleDown: Float,
-    val enabled: Boolean
+    val enabled: Boolean,
+    val bounceOnRelease: Boolean
 ) : ModifierNodeElement<PressScaleNode>() {
     override fun create(): PressScaleNode = PressScaleNode(
         interactionSource = interactionSource,
         scaleDown = scaleDown,
-        enabled = enabled
+        enabled = enabled,
+        bounceOnRelease = bounceOnRelease
     )
 
     override fun update(node: PressScaleNode) {
-        node.updateParams(interactionSource, scaleDown, enabled)
+        node.updateParams(interactionSource, scaleDown, enabled, bounceOnRelease)
     }
 
     override fun InspectorInfo.inspectableProperties() {
         name = "sonnetPressScale"
         properties["scaleDown"] = scaleDown
         properties["enabled"] = enabled
+        properties["bounceOnRelease"] = bounceOnRelease
     }
 }
 
 private class PressScaleNode(
     var interactionSource: MutableInteractionSource,
     var scaleDown: Float,
-    var enabled: Boolean
+    var enabled: Boolean,
+    var bounceOnRelease: Boolean
 ) : Modifier.Node(), DrawModifierNode, PointerInputModifierNode, CompositionLocalConsumerModifierNode {
 
     private var scaleAnim: Animatable<Float, AnimationVector1D>? = null
     private var isPressed = false
+    private var pressStartNanos = 0L
     private var animJob: Job? = null
 
     override fun onDetach() {
@@ -190,18 +223,21 @@ private class PressScaleNode(
         animJob = null
         scaleAnim = null
         isPressed = false
+        pressStartNanos = 0L
     }
 
     fun updateParams(
         newSource: MutableInteractionSource,
         newScaleDown: Float,
-        newEnabled: Boolean
+        newEnabled: Boolean,
+        newBounceOnRelease: Boolean
     ) {
         val enabledChanged = enabled != newEnabled
         val scaleChanged = scaleDown != newScaleDown
         interactionSource = newSource
         scaleDown = newScaleDown
         enabled = newEnabled
+        bounceOnRelease = newBounceOnRelease
 
         if (!isAttached) return
         if (enabledChanged || (scaleChanged && isPressed)) {
@@ -215,7 +251,7 @@ private class PressScaleNode(
         pass: PointerEventPass,
         bounds: IntSize
     ) {
-        if (pass != PointerEventPass.Main) return
+        if (pass != PointerEventPass.Initial && pass != PointerEventPass.Main) return
         if (!enabled) {
             if (isPressed) {
                 isPressed = false
@@ -223,25 +259,28 @@ private class PressScaleNode(
             }
             return
         }
-        when (pointerEvent.type) {
-            PointerEventType.Press -> {
-                if (!isPressed && pointerEvent.changes.any { it.pressed }) {
-                    isPressed = true
-                    animateToTarget()
+        if (pass == PointerEventPass.Initial) {
+            when (pointerEvent.type) {
+                PointerEventType.Press -> {
+                    if (!isPressed && pointerEvent.changes.any { it.pressed }) {
+                        isPressed = true
+                        pressStartNanos = System.nanoTime()
+                        animateToTarget()
+                    }
+                }
+                PointerEventType.Release, PointerEventType.Exit -> {
+                    if (isPressed && pointerEvent.changes.none { it.pressed }) {
+                        isPressed = false
+                        animateToTarget()
+                    }
                 }
             }
-            PointerEventType.Release, PointerEventType.Exit -> {
-                if (isPressed && pointerEvent.changes.none { it.pressed }) {
-                    isPressed = false
-                    animateToTarget()
-                }
-            }
-            PointerEventType.Move -> {
-                // If a parent scroll container consumed the drag gesture, release immediately.
-                if (isPressed && pointerEvent.changes.any { it.isConsumed }) {
-                    isPressed = false
-                    animateToTarget()
-                }
+        } else if (pointerEvent.type == PointerEventType.Move) {
+            // If a parent scroll container consumed the drag gesture, release immediately.
+            if (isPressed && pointerEvent.changes.any { it.isConsumed }) {
+                isPressed = false
+                pressStartNanos = 0L
+                animateToTarget()
             }
         }
     }
@@ -249,6 +288,7 @@ private class PressScaleNode(
     override fun onCancelPointerInput() {
         if (isPressed) {
             isPressed = false
+            pressStartNanos = 0L
             animateToTarget()
         }
     }
@@ -269,11 +309,29 @@ private class PressScaleNode(
             scaleAnim = it
             invalidateDraw()
         }
+        val minPressMs = 55L
+        val elapsedMs = if (pressStartNanos > 0L) (System.nanoTime() - pressStartNanos) / 1_000_000L else minPressMs
+        val shouldDipFirst = target == 1f && pressStartNanos > 0L && elapsedMs < minPressMs
+        val releaseSpec = if (bounceOnRelease) SonnetMotion.buttonReleaseSpring() else SonnetMotion.pressSpring<Float>()
+
         animJob = coroutineScope.launch {
-            anim.animateTo(targetValue = target, animationSpec = SonnetMotion.pressSpring())
-            if (target == 1f && !isPressed) {
-                scaleAnim = null
-                invalidateDraw()
+            if (target < 1f) {
+                anim.animateTo(targetValue = target, animationSpec = SonnetMotion.pressSpring())
+            } else {
+                if (shouldDipFirst) {
+                    val remaining = (minPressMs - elapsedMs).coerceIn(12L, minPressMs)
+                    val dipJob = launch {
+                        anim.animateTo(targetValue = scaleDown, animationSpec = SonnetMotion.pressSpring())
+                    }
+                    delay(remaining)
+                    dipJob.cancel()
+                }
+                anim.animateTo(targetValue = 1f, animationSpec = releaseSpec)
+                if (!isPressed) {
+                    scaleAnim = null
+                    pressStartNanos = 0L
+                    invalidateDraw()
+                }
             }
         }
     }

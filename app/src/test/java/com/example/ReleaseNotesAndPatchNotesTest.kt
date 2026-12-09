@@ -40,7 +40,7 @@ class ReleaseNotesAndPatchNotesTest {
     @Test
     fun `release catalog is ordered strictly newest-first and matches BuildConfig version`() {
         val releases = ReleaseNotesCatalog.releases
-        assertEquals("1.1.0", releases.first().version)
+        assertEquals("1.1.1", releases.first().version)
         assertEquals(BuildConfig.VERSION_NAME, releases.first().version)
         assertEquals(1, releases.count { it.isCurrent })
         assertTrue(releases.first().isCurrent)
@@ -60,6 +60,6 @@ class ReleaseNotesAndPatchNotesTest {
     fun `patch notes route constant is valid and contains both initial releases`() {
         assertEquals("patch_notes", ROUTE_PATCH_NOTES)
         val versions = ReleaseNotesCatalog.releases.map { it.version }
-        assertTrue(versions.containsAll(listOf("1.1.0", "1.0.1", "1.0.0")))
+        assertTrue(versions.containsAll(listOf("1.1.1", "1.1.0", "1.0.1", "1.0.0")))
     }
 }

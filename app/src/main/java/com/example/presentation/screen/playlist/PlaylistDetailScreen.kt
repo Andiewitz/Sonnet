@@ -95,6 +95,7 @@ import com.example.presentation.component.TrackItem
 import com.example.presentation.component.deleteInternalPlaylistCover
 import com.example.presentation.theme.ArtShadow
 import com.example.presentation.theme.BgPrimary
+import com.example.presentation.theme.appleTopRubberBandOverscroll
 import com.example.presentation.theme.GlassBg
 import com.example.presentation.theme.LiquidGlassIconButton
 import com.example.presentation.theme.LiquidGlassSurface
@@ -212,7 +213,8 @@ fun PlaylistDetailScreen(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 600.dp),
+                    .widthIn(max = 600.dp)
+                    .appleTopRubberBandOverscroll(),
                 contentPadding = PaddingValues(top = 8.dp, bottom = 128.dp)
             ) {
                 item(key = "playlist_top_bar") {
